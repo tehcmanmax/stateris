@@ -109,6 +109,7 @@ Open **Settings → CSV Import / Export & Backup** (or tap **CSV** on the Portfo
   ```
 - **Export holdings CSV:** quantity, average buy price, current price, cost basis, profit/loss and allocation per asset.
 - **Full JSON backup & restore:** portfolios, custom assets, transactions, wallets, alerts and watchlist in one file.
+- **Automatic backups:** daily, weekly or monthly JSON backups to a folder you choose (e.g. one synced by your cloud app), keeping the newest 5, 10 or 30.
 - Sample file: [`samples/sample-import.csv`](./samples/sample-import.csv).
 
 ---

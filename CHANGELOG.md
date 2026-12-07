@@ -2,6 +2,11 @@
 
 All notable changes to **Stateris** are documented here.
 
+## [1.0.4] - 2026-12-07
+
+### Added
+- Automatic backups (Settings → Automatic Backups): writes the full JSON backup Daily, Weekly or Monthly to a folder you choose, keeps the newest 5, 10 or 30, and shows when the last backup ran or why it failed. "Back up now" runs one immediately. Restore as before from CSV Import / Export & Backup.
+
 ## [1.0.3] - 2026-12-07
 
 ### Added
