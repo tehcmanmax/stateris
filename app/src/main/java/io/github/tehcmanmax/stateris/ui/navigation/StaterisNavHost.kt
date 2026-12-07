@@ -3,6 +3,7 @@ package io.github.tehcmanmax.stateris.ui.navigation
 import android.net.Uri
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
@@ -96,12 +97,12 @@ fun StaterisNavHost(repo: StaterisRepository) {
             if (showFab) {
                 FloatingActionButton(
                     onClick = { openAddTx() },
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(8.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = Color.White,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp)
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 1.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add transaction", modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = "Add transaction", modifier = Modifier.size(22.dp))
                 }
             }
         },

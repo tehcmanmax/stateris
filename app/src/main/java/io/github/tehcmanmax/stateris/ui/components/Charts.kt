@@ -169,7 +169,7 @@ fun InteractiveLineChart(
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(strokeColor.copy(alpha = 0.24f), strokeColor.copy(alpha = 0.0f)),
+                colors = listOf(strokeColor.copy(alpha = 0.08f), strokeColor.copy(alpha = 0.08f)),
                 startY = padTop,
                 endY = h
             )

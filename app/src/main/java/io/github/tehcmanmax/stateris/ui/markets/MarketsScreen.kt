@@ -51,7 +51,7 @@ import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
 import io.github.tehcmanmax.stateris.domain.model.AssetType
 import io.github.tehcmanmax.stateris.domain.model.DisplayCurrency
 import io.github.tehcmanmax.stateris.ui.components.AssetBadge
-import io.github.tehcmanmax.stateris.ui.components.DeltaPill
+import io.github.tehcmanmax.stateris.ui.components.ChangePill
 import io.github.tehcmanmax.stateris.ui.components.EmptyStateCard
 import io.github.tehcmanmax.stateris.ui.components.SparklineChart
 import io.github.tehcmanmax.stateris.ui.components.StaterisCard
@@ -157,7 +157,7 @@ fun MarketsScreen(
                     Column {
                         Text("Markets", style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            text = "Unlimited watchlist · ${health.lastPriceSource}",
+                            text = "Prices: ${health.lastPriceSource}",
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.textMuted
                         )
@@ -249,7 +249,7 @@ private fun MarketRowCard(
 ) {
     val ext = StaterisThemeTokens.ext
     StaterisCard(
-        cornerRadius = 16.dp,
+        cornerRadius = 8.dp,
         contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
         onClick = onClick
     ) {
@@ -312,7 +312,7 @@ private fun MarketRowCard(
                     maxLines = 1
                 )
                 Spacer(Modifier.height(3.dp))
-                DeltaPill(percent = asset.change24hPct, compact = true)
+                ChangePill(percent = asset.change24hPct, compact = true)
             }
 
             IconButton(onClick = onToggleWatch, modifier = Modifier.size(34.dp)) {

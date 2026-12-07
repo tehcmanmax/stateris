@@ -11,18 +11,17 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Full RFC-4180 CSV parser supporting:
- * - Official Delta Investment Tracker v2 CSV template (auto-skips instructional header rows!)
- * - Legacy Delta Investment Tracker CSV exports
- * - Generic exchange / Koinly / CoinTracking transaction CSVs
+ * RFC-4180 transaction CSV parser. Accepts the Stateris column layout (also used by several other
+ * portfolio trackers) as well as generic exchange exports, and skips instruction rows above the header.
  */
-object DeltaCsvParser {
+object TransactionCsvParser {
 
     private val bracketNameRegex = Regex("^(.+?)\\s*\\(([^)]+)\\)\\s*$")
 
@@ -40,6 +39,15 @@ object DeltaCsvParser {
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS"),
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"),
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
+    )
+
+    private val offsetDateTimePatterns = listOf(
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ssXXX"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ssxx"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss xx"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSXXX"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mmXXX")
     )
 
     private val dateOnlyPatterns = listOf(
@@ -71,7 +79,7 @@ object DeltaCsvParser {
             )
         }
 
-        // Locate header row (Delta templates sometimes include instruction rows at the top)
+        // Locate header row (templates sometimes include instruction rows at the top)
         val headerIdx = findHeaderRowIndex(rawRecords)
         if (headerIdx < 0) {
             return CsvImportPreview(
@@ -96,10 +104,8 @@ object DeltaCsvParser {
 
         val formatName = when {
             col.containsKey("way") && (col.containsKey("base currency (name)") || col.containsKey("base amount")) ->
-                "Delta Investment Tracker CSV"
-            col.containsKey("sync holdings") || col.containsKey("sent/received from") ->
-                "Delta Legacy CSV"
-            else -> "Generic Transaction CSV"
+                "Transaction CSV (base/quote columns)"
+            else -> "Generic transaction CSV"
         }
 
         val iDate = findCol(col, "date", "timestamp", "time", "datetime", "utc date", "created at")
@@ -117,7 +123,10 @@ object DeltaCsvParser {
         val iFeeCur = findCol(col, "fee currency (name)", "fee currency", "commission asset", "fee asset")
         val iBroker = findCol(col, "broker")
         val iNotes = findCol(col, "notes", "note", "memo", "description", "comment")
-        val iSync = findCol(col, "sync base holding", "sync holdings", "sync holding", "deduct from holding")
+        val iSync = findCol(
+            col, "sync base holding", "sync quote holding", "sync holdings", "sync holding",
+            "deduct from holding", "deduct from holdings"
+        )
 
         val parsed = mutableListOf<ParsedCsvRow>()
         val warnings = mutableListOf<CsvImportWarning>()
@@ -155,7 +164,21 @@ object DeltaCsvParser {
                 continue
             }
 
-            val way = resolveWay(wayRaw, get(iSentFrom))
+            val parsedWay = if (iWay >= 0) TransactionWay.parseOrNull(wayRaw) else TransactionWay.BUY
+            if (parsedWay == null) {
+                warnings.add(CsvImportWarning(lineNo, "Unknown transaction type '${wayRaw.orEmpty()}' — row skipped.", fields.joinToString(",")))
+                continue
+            }
+            // A negative amount on an incoming type (common in generic exports) is really an outflow.
+            val isNegative = baseAmtRaw?.trim()?.startsWith("-") == true
+            val way = resolveWay(parsedWay, get(iSentFrom)).let { w ->
+                when {
+                    !isNegative -> w
+                    w == TransactionWay.BUY -> if (iWay >= 0) w else TransactionWay.SELL
+                    w.addsQuantity -> TransactionWay.WITHDRAW
+                    else -> w
+                }
+            }
             val (symbol, name) = splitCurrencyAndName(baseCurRaw)
             val baseType = AssetType.parse(get(iBaseType) ?: inferAssetType(symbol))
 
@@ -176,9 +199,15 @@ object DeltaCsvParser {
             val sentTo = get(iSentTo)
             val broker = get(iBroker)
             val notes = get(iNotes)
-            val sync = get(iSync)?.equals("true", ignoreCase = true) == true ||
-                get(iSync) == "1" ||
-                get(iSync)?.equals("yes", ignoreCase = true) == true
+            val syncRaw = get(iSync)?.lowercase()
+            val sync = syncRaw in setOf("true", "1", "yes", "y", "ja", "wahr")
+            // With an explicit sync column, follow it. Without one, a crypto-for-crypto trade
+            // must still move the paid coin (BTC spent on ETH), otherwise balances are overstated.
+            val quoteIsCrypto = quoteCur != null && inferAssetType(quoteCur) == "CRYPTO"
+            val affectsQuote = when {
+                iSync >= 0 -> sync
+                else -> quoteIsCrypto && (way == TransactionWay.BUY || way == TransactionWay.SELL)
+            }
 
             val cleanBaseAmt = baseAmtDec.stripTrailingZeros().toPlainString()
             val dedupKey = buildDedupKey(
@@ -213,6 +242,7 @@ object DeltaCsvParser {
                     broker = broker,
                     notes = notes,
                     syncBaseHolding = sync,
+                    affectsQuoteHolding = affectsQuote && computedQuoteAmt != null,
                     dedupKey = dedupKey,
                     isDuplicate = isDup
                 )
@@ -268,8 +298,7 @@ object DeltaCsvParser {
         return "csv:$hex"
     }
 
-    private fun resolveWay(rawWay: String?, sentFrom: String?): TransactionWay {
-        val base = TransactionWay.parse(rawWay)
+    private fun resolveWay(base: TransactionWay, sentFrom: String?): TransactionWay {
         if (base == TransactionWay.DEPOSIT && sentFrom != null) {
             return when (sentFrom.trim().uppercase()) {
                 "AIRDROP" -> TransactionWay.AIRDROP
@@ -283,10 +312,13 @@ object DeltaCsvParser {
         return base
     }
 
-    private fun inferAssetType(symbol: String): String = when (symbol.uppercase()) {
-        "USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "PLN", "SEK", "NOK", "BRL", "INR" -> "FIAT"
-        else -> "CRYPTO"
-    }
+    private val fiatCodes = setOf(
+        "USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "NZD", "PLN", "SEK", "NOK", "DKK", "CZK", "HUF",
+        "RON", "BGN", "TRY", "BRL", "MXN", "INR", "CNY", "HKD", "SGD", "KRW", "ZAR", "ILS", "AED", "UAH", "RUB"
+    )
+
+    private fun inferAssetType(symbol: String): String =
+        if (symbol.uppercase() in fiatCodes) "FIAT" else "CRYPTO"
 
     private fun normalizeHeader(raw: String): String =
         raw.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
@@ -354,19 +386,25 @@ object DeltaCsvParser {
         runCatching { return Instant.parse(s).toEpochMilli() }
         runCatching { return OffsetDateTime.parse(s).toInstant().toEpochMilli() }
         runCatching { return ZonedDateTime.parse(s).toInstant().toEpochMilli() }
-        // RFC 1123 / 2822 (Delta explicitly mentions RFC 2822 support)
+        // RFC 1123 / 2822
         runCatching { return ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
+        // "2023-06-01 19:31:54-04:00" (space instead of 'T', with offset)
+        for (fmt in offsetDateTimePatterns) {
+            runCatching { return OffsetDateTime.parse(s, fmt).toInstant().toEpochMilli() }
+        }
 
-        // Handle "2026-05-15 10:30:00 UTC" or "+00:00"
+        // Explicit UTC suffix, otherwise no zone: treat as the phone's local time.
+        val isUtc = s.endsWith(" UTC") || s.endsWith(" GMT") || s.endsWith("Z")
+        val zone: ZoneId = if (isUtc) ZoneOffset.UTC else ZoneId.systemDefault()
         val withoutUtc = s.removeSuffix(" UTC").removeSuffix(" GMT").trim()
         for (fmt in dateTimePatterns) {
             runCatching {
-                return LocalDateTime.parse(withoutUtc, fmt).toInstant(ZoneOffset.UTC).toEpochMilli()
+                return LocalDateTime.parse(withoutUtc, fmt).atZone(zone).toInstant().toEpochMilli()
             }
         }
         for (fmt in dateOnlyPatterns) {
             runCatching {
-                return LocalDate.parse(withoutUtc, fmt).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+                return LocalDate.parse(withoutUtc, fmt).atStartOfDay(zone).toInstant().toEpochMilli()
             }
         }
         return null

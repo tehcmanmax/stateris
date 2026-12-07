@@ -9,23 +9,23 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 /**
- * Exports transactions in 100% Delta Investment Tracker-compatible CSV format,
- * as well as Holdings Snapshot CSVs and a ready-to-edit Delta CSV template.
+ * Exports the transaction ledger as CSV (the same layout the importer reads),
+ * a holdings snapshot CSV, and a fill-in template.
  */
-object DeltaCsvExporter {
+object TransactionCsvExporter {
 
-    const val DELTA_HEADER =
+    const val TRANSACTIONS_HEADER =
         "Date,Way,Base amount,Base currency (name),Base type,Quote amount,Quote currency (name),Exchange,Sent/Received from,Sent to,Fee amount,Fee currency (name),Broker,Notes,Sync Base Holding"
 
     const val HOLDINGS_HEADER =
         "Symbol,Name,Type,Quantity,Avg Buy Price (USD),Current Price (USD),Market Value (USD),Cost Basis (USD),Unrealized P/L (USD),Unrealized P/L (%),Realized P/L (USD),Income (USD),Fees Paid (USD),Allocation (%),24h Change (%),Source"
 
-    fun exportDeltaTransactionsCsv(
+    fun exportTransactionsCsv(
         transactions: List<TransactionEntity>,
         assetsById: Map<String, AssetEntity>
     ): String {
         val sb = StringBuilder()
-        sb.appendLine(DELTA_HEADER)
+        sb.appendLine(TRANSACTIONS_HEADER)
         val sorted = transactions.sortedBy { it.timestampMillis }
         for (tx in sorted) {
             val asset = assetsById[tx.assetId]
@@ -52,7 +52,7 @@ object DeltaCsvExporter {
 
             val row = listOf(
                 DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(tx.timestampMillis)),
-                tx.way.deltaCode,
+                tx.way.csvCode,
                 tx.baseAmount,
                 baseCurFormatted,
                 baseType,
@@ -99,8 +99,8 @@ object DeltaCsvExporter {
         return sb.toString()
     }
 
-    fun sampleDeltaTemplateCsv(): String = buildString {
-        appendLine(DELTA_HEADER)
+    fun sampleTemplateCsv(): String = buildString {
+        appendLine(TRANSACTIONS_HEADER)
         appendLine("2026-01-12T09:15:00Z,BUY,0.25,BTC (Bitcoin),CRYPTO,21250.00,USD,Kraken,,,12.50,USD,,Monthly DCA purchase,false")
         appendLine("2026-02-04T16:40:00Z,BUY,2.5,ETH (Ethereum),CRYPTO,7250.00,USD,Coinbase,,,8.00,USD,,Core ETH position,false")
         appendLine("2026-03-18T11:05:00Z,BUY,15,SOL (Solana),CRYPTO,2400.00,USD,Binance,,,2.40,USD,,Solana allocation,false")

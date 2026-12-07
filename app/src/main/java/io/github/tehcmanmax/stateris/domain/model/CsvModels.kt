@@ -20,6 +20,8 @@ data class ParsedCsvRow(
     val broker: String?,
     val notes: String?,
     val syncBaseHolding: Boolean,
+    /** True when the paid/received quote currency should also move (e.g. BTC spent when buying ETH with BTC). */
+    val affectsQuoteHolding: Boolean = syncBaseHolding,
     val dedupKey: String,
     val isDuplicate: Boolean = false
 )
@@ -39,6 +41,10 @@ data class CsvImportPreview(
     val duplicateCount: Int,
     val uniqueAssets: List<String>
 ) {
+    /** Net quantity change per symbol that importing all non-duplicate rows would cause. */
+    val netChanges: List<Pair<String, java.math.BigDecimal>>
+        get() = TransactionCsvBalances.netChanges(rows.filterNot { it.isDuplicate })
+
     val importableCount: Int get() = rows.count { !it.isDuplicate }
 }
 

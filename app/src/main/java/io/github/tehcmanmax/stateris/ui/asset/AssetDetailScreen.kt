@@ -74,7 +74,7 @@ import io.github.tehcmanmax.stateris.domain.model.MarketDataHealth
 import io.github.tehcmanmax.stateris.domain.model.TimeRange
 import io.github.tehcmanmax.stateris.domain.model.TransactionWay
 import io.github.tehcmanmax.stateris.ui.components.AssetBadge
-import io.github.tehcmanmax.stateris.ui.components.DeltaPill
+import io.github.tehcmanmax.stateris.ui.components.ChangePill
 import io.github.tehcmanmax.stateris.ui.components.InteractiveLineChart
 import io.github.tehcmanmax.stateris.ui.components.MetricTile
 import io.github.tehcmanmax.stateris.ui.components.SectionHeader
@@ -283,7 +283,7 @@ fun AssetDetailScreen(
         ) {
             // Price & Chart
             item(key = "price_chart") {
-                StaterisCard(cornerRadius = 22.dp) {
+                StaterisCard(cornerRadius = 8.dp) {
                     Text(
                         text = if (scrubbed != null) NumberFormatter.formatChartTimestamp(scrubbed!!.timestampMillis, state.selectedRange.durationMillis) else "Spot Price",
                         style = MaterialTheme.typography.labelMedium,
@@ -296,7 +296,7 @@ fun AssetDetailScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DeltaPill(percent = periodPct)
+                        ChangePill(percent = periodPct)
                         Text(
                             text = if (scrubbed != null) "vs start of ${state.selectedRange.label}" else "past ${state.selectedRange.label}",
                             style = MaterialTheme.typography.labelSmall,
@@ -316,7 +316,7 @@ fun AssetDetailScreen(
                             val sel = range == state.selectedRange
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent)
                                     .clickable { viewModel.selectRange(range) }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -339,7 +339,7 @@ fun AssetDetailScreen(
                     Button(
                         onClick = { onAddTransactionForAsset(asset.id, TransactionWay.BUY) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -348,14 +348,14 @@ fun AssetDetailScreen(
                     OutlinedButton(
                         onClick = { onAddTransactionForAsset(asset.id, TransactionWay.SELL) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("Sell")
                     }
                     OutlinedButton(
                         onClick = { onAddTransactionForAsset(asset.id, TransactionWay.TRANSFER) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("Transfer")
                     }
@@ -427,7 +427,7 @@ fun AssetDetailScreen(
                     )
                 }
                 items(state.alerts, key = { "alert:${it.id}" }) { alert ->
-                    StaterisCard(cornerRadius = 14.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                    StaterisCard(cornerRadius = 8.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(alert.condition.label, style = MaterialTheme.typography.titleSmall)
@@ -601,7 +601,7 @@ fun TransactionRowItem(
         else -> ""
     }
     StaterisCard(
-        cornerRadius = 15.dp,
+        cornerRadius = 8.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
         onClick = onClick
     ) {

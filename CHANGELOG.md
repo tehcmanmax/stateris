@@ -2,6 +2,22 @@
 
 All notable changes to **Stateris** are documented here.
 
+## [1.0.1] - 2026-12-07
+
+### Fixed
+- Crash ("FOREIGN KEY constraint failed") after importing a CSV or loading sample data. Price refreshes replaced asset rows by deleting and re-inserting them, which broke rows that transactions point to. Assets are now updated in place.
+- CSV import overstating crypto balances:
+  - The currency paid in a trade (e.g. BTC spent on ETH) is now subtracted. A `Sync Base Holding` column, if present, still decides per row.
+  - Unknown transaction types are skipped with a warning instead of being counted as additions.
+  - Negative amounts on incoming types are treated as outflows.
+- Dates like `2023-06-01 19:31:54-04:00` are accepted; dates without a timezone use the phone's local time.
+- CSV import runs in a single database transaction and falls back to an existing portfolio if the selected one was deleted.
+
+### Changed
+- Import preview shows how much each balance will change.
+- Plainer design: neutral colours, smaller corner radii, no gradients, less marketing text.
+- CSV import/export described generically; no references to other apps.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added

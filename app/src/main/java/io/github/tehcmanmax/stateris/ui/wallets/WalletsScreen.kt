@@ -168,7 +168,7 @@ fun WalletsScreen(
                     }
                     Button(
                         onClick = { showAddSheet = true },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -182,7 +182,7 @@ fun WalletsScreen(
         // Security trust banner
         item(key = "trust_banner") {
             StaterisCard(
-                cornerRadius = 16.dp,
+                cornerRadius = 8.dp,
                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
@@ -191,7 +191,7 @@ fun WalletsScreen(
                     Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("100% Watch-Only Security", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Watch-only", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             "Paste only public addresses. Stateris never asks for seed phrases or private keys and blocks accidental key pastes. Background sync: ${prefs.syncInterval.label}.",
                             style = MaterialTheme.typography.labelSmall,
@@ -205,7 +205,7 @@ fun WalletsScreen(
         bannerMessage?.let { msg ->
             item(key = "banner") {
                 StaterisCard(
-                    cornerRadius = 14.dp,
+                    cornerRadius = 8.dp,
                     containerColor = ext.gainBg,
                     borderColor = ext.gain.copy(alpha = 0.4f),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -218,7 +218,7 @@ fun WalletsScreen(
 
         if (wallets.isNotEmpty()) {
             item(key = "summary") {
-                StaterisCard(cornerRadius = 20.dp) {
+                StaterisCard(cornerRadius = 8.dp) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text("Tracked On-Chain Value", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
@@ -280,7 +280,7 @@ fun WalletsScreen(
                     title = "No tracked wallets yet",
                     description = "Add any Bitcoin, Ethereum, Solana, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, zkSync, Litecoin, TRON, XRP, or Dogecoin address. Incoming deposits are automatically detected and added to your portfolio."
                 ) {
-                    Button(onClick = { showAddSheet = true }, shape = RoundedCornerShape(14.dp)) {
+                    Button(onClick = { showAddSheet = true }, shape = RoundedCornerShape(8.dp)) {
                         Icon(Icons.Rounded.Add, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("Add Watch-Only Wallet")
@@ -352,7 +352,7 @@ fun WalletsScreen(
                     isError = validationError != null,
                     supportingText = validationError?.let { { Text(it, color = ext.loss) } },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -362,7 +362,7 @@ fun WalletsScreen(
                     label = { Text("Wallet label") },
                     placeholder = { Text("e.g. Ledger Cold Vault, Phantom Main") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -457,7 +457,7 @@ fun WalletsScreen(
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(8.dp)
                 ) {
                     Text("Add & Sync Wallet Now")
                 }
@@ -566,7 +566,7 @@ private fun WalletCard(
         wallet.blockchain.nativeSymbol,
         discreet
     )
-    StaterisCard(cornerRadius = 18.dp, onClick = onInspect) {
+    StaterisCard(cornerRadius = 8.dp, onClick = onInspect) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -631,7 +631,7 @@ private fun WalletCard(
             OutlinedButton(
                 onClick = onSync,
                 enabled = !isSyncing,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 modifier = Modifier.height(34.dp)
             ) {

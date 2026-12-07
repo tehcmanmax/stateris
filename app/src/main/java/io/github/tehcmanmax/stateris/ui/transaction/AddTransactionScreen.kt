@@ -216,7 +216,7 @@ fun AddTransactionScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Way selector chips (Delta style!)
+            // Transaction type chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -305,7 +305,7 @@ fun AddTransactionScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(8.dp)
             )
 
             // Price & Total (for trades, income, or optional deposit cost basis)
@@ -322,7 +322,7 @@ fun AddTransactionScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(8.dp)
                         )
                     }
                     OutlinedTextField(
@@ -344,7 +344,7 @@ fun AddTransactionScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     )
                 }
 
@@ -375,7 +375,7 @@ fun AddTransactionScreen(
                         placeholder = { Text("Kraken / OTHER_WALLET") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     )
                     OutlinedTextField(
                         value = sentTo,
@@ -384,7 +384,7 @@ fun AddTransactionScreen(
                         placeholder = { Text("Ledger / MY_WALLET") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(8.dp)
                     )
                 }
             }
@@ -399,7 +399,7 @@ fun AddTransactionScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.weight(1.3f),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(8.dp)
                 )
                 OutlinedTextField(
                     value = feeCurrency,
@@ -407,7 +407,7 @@ fun AddTransactionScreen(
                     label = { Text("Fee currency") },
                     singleLine = true,
                     modifier = Modifier.weight(0.7f),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(8.dp)
                 )
             }
 
@@ -420,12 +420,12 @@ fun AddTransactionScreen(
                     placeholder = { Text(if (selectedAsset?.type == AssetType.CRYPTO) "Kraken, Ledger…" else "IBKR, Robinhood…") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(8.dp)
                 )
                 OutlinedButton(
                     onClick = { showDatePicker = true },
                     modifier = Modifier.height(56.dp).padding(top = 4.dp),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(8.dp)
                 ) {
                     Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -433,9 +433,9 @@ fun AddTransactionScreen(
                 }
             }
 
-            // Sync cash/quote holding toggle (Delta signature feature)
+            // Also move the paid/received currency
             if (loadedExisting == null && way in setOf(TransactionWay.BUY, TransactionWay.SELL, TransactionWay.DIVIDEND)) {
-                StaterisCard(cornerRadius = 14.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                StaterisCard(cornerRadius = 8.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -443,7 +443,7 @@ fun AddTransactionScreen(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Matches Delta's 'Sync Holding' option automatically.",
+                                text = "Subtracts what you paid from that holding (or adds what you received).",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
                             )
@@ -462,7 +462,7 @@ fun AddTransactionScreen(
                 minLines = 2,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(8.dp)
             )
 
             errorMsg?.let { msg ->
@@ -520,7 +520,7 @@ fun AddTransactionScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Icon(Icons.Rounded.Check, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -595,7 +595,7 @@ fun AddTransactionScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     selectedAsset = item
                                     if (item.currentPriceUsd > 0.0) {
@@ -663,7 +663,7 @@ fun AddTransactionScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Unlike Delta, Stateris supports unlisted tokens, private investments, or on-chain contract addresses (priced via DefiLlama).",
+                        "For unlisted tokens or private investments. Paste a contract address to get a price from DefiLlama.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.textMuted
                     )

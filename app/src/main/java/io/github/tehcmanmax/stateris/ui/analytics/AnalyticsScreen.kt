@@ -52,7 +52,7 @@ import io.github.tehcmanmax.stateris.domain.engine.PortfolioCalculator
 import io.github.tehcmanmax.stateris.domain.model.AlertCondition
 import io.github.tehcmanmax.stateris.domain.model.AllocationSlice
 import io.github.tehcmanmax.stateris.ui.components.AssetBadge
-import io.github.tehcmanmax.stateris.ui.components.DeltaPill
+import io.github.tehcmanmax.stateris.ui.components.ChangePill
 import io.github.tehcmanmax.stateris.ui.components.DonutAllocationChart
 import io.github.tehcmanmax.stateris.ui.components.EmptyStateCard
 import io.github.tehcmanmax.stateris.ui.components.MetricTile
@@ -120,14 +120,7 @@ fun AnalyticsScreen(
     ) {
         item(key = "header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Analytics", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "Pro portfolio insights — unlocked & free forever",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.textMuted
-                    )
-                }
+                Text("Analytics", style = MaterialTheme.typography.headlineMedium)
                 TagPill(prefs.costBasisMethod.name)
             }
         }
@@ -143,7 +136,7 @@ fun AnalyticsScreen(
         } else {
             // Allocation Donut Card
             item(key = "donut") {
-                StaterisCard(cornerRadius = 22.dp) {
+                StaterisCard(cornerRadius = 8.dp) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BreakdownMode.entries.forEach { m ->
                             FilterChip(
@@ -196,7 +189,7 @@ fun AnalyticsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(if (highlighted) Color(s.colorHex).copy(alpha = 0.12f) else Color.Transparent)
                                 .clickable { selectedSlice = if (highlighted) null else s }
                                 .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -286,7 +279,7 @@ fun AnalyticsScreen(
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
                         progress = { analytics.diversificationScore / 100f },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)),
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
                         color = when {
                             analytics.diversificationScore >= 65 -> ext.gain
                             analytics.diversificationScore >= 35 -> ext.warning
@@ -309,7 +302,7 @@ fun AnalyticsScreen(
             if (analytics.topWinnersAllTime.isNotEmpty()) {
                 item(key = "winners_hdr") { SectionHeader("Top Performers (Unrealized)") }
                 items(analytics.topWinnersAllTime, key = { "win:${it.assetId}" }) { h ->
-                    StaterisCard(cornerRadius = 15.dp, contentPadding = PaddingValues(12.dp), onClick = { onOpenAsset(h.assetId) }) {
+                    StaterisCard(cornerRadius = 8.dp, contentPadding = PaddingValues(12.dp), onClick = { onOpenAsset(h.assetId) }) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             AssetBadge(h.symbol, h.imageUrl, h.accentColor, size = 34.dp)
                             Spacer(Modifier.width(10.dp))
@@ -317,7 +310,7 @@ fun AnalyticsScreen(
                                 Text(h.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(h.name, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
                             }
-                            DeltaPill(
+                            ChangePill(
                                 percent = h.unrealizedPnlPct,
                                 amountText = NumberFormatter.formatMoney(h.unrealizedPnlUsd, currency, rate, discreet, showPlus = true, compact = true),
                                 compact = true
@@ -331,7 +324,7 @@ fun AnalyticsScreen(
             if (analytics.topLosersAllTime.isNotEmpty()) {
                 item(key = "losers_hdr") { SectionHeader("Underperformers (Unrealized)") }
                 items(analytics.topLosersAllTime, key = { "lose:${it.assetId}" }) { h ->
-                    StaterisCard(cornerRadius = 15.dp, contentPadding = PaddingValues(12.dp), onClick = { onOpenAsset(h.assetId) }) {
+                    StaterisCard(cornerRadius = 8.dp, contentPadding = PaddingValues(12.dp), onClick = { onOpenAsset(h.assetId) }) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             AssetBadge(h.symbol, h.imageUrl, h.accentColor, size = 34.dp)
                             Spacer(Modifier.width(10.dp))
@@ -339,7 +332,7 @@ fun AnalyticsScreen(
                                 Text(h.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(h.name, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
                             }
-                            DeltaPill(
+                            ChangePill(
                                 percent = h.unrealizedPnlPct,
                                 amountText = NumberFormatter.formatMoney(h.unrealizedPnlUsd, currency, rate, discreet, showPlus = true, compact = true),
                                 compact = true
@@ -372,7 +365,7 @@ fun AnalyticsScreen(
             item(key = "alerts_hdr") { SectionHeader("Price Alerts (${alerts.size})", "Checked locally in background") }
             items(alerts, key = { "al:${it.id}" }) { al ->
                 val asset = assetsById[al.assetId]
-                StaterisCard(cornerRadius = 14.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), onClick = { onOpenAsset(al.assetId) }) {
+                StaterisCard(cornerRadius = 8.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), onClick = { onOpenAsset(al.assetId) }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${asset?.symbol ?: al.assetId} · ${al.condition.label}", style = MaterialTheme.typography.titleSmall)

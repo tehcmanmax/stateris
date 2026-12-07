@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -51,14 +49,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +68,7 @@ import io.github.tehcmanmax.stateris.domain.model.HoldingSort
 import io.github.tehcmanmax.stateris.domain.model.HoldingSummary
 import io.github.tehcmanmax.stateris.domain.model.TimeRange
 import io.github.tehcmanmax.stateris.ui.components.AssetBadge
-import io.github.tehcmanmax.stateris.ui.components.DeltaPill
+import io.github.tehcmanmax.stateris.ui.components.ChangePill
 import io.github.tehcmanmax.stateris.ui.components.InteractiveLineChart
 import io.github.tehcmanmax.stateris.ui.components.MetricTile
 import io.github.tehcmanmax.stateris.ui.components.SparklineChart
@@ -130,7 +127,7 @@ fun PortfolioScreen(
                 ) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { showPortfolioSheet = true }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -156,7 +153,7 @@ fun PortfolioScreen(
                             val sourceHint = if (state.health.lastPriceRefreshMillis > 0L) {
                                 "${state.health.lastPriceSource} · ${NumberFormatter.formatRelativeTime(state.health.lastPriceRefreshMillis)}"
                             } else {
-                                "Stateris · Unlimited & Open Source"
+                                "Prices not loaded yet"
                             }
                             Text(
                                 text = sourceHint,
@@ -263,7 +260,7 @@ fun PortfolioScreen(
                         )
                         QuickPillAction(
                             icon = Icons.Rounded.FileUpload,
-                            label = "Delta CSV",
+                            label = "CSV",
                             onClick = onOpenCsv,
                             modifier = Modifier.weight(1f)
                         )
@@ -285,7 +282,7 @@ fun PortfolioScreen(
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                TagPill(text = "${state.displayedHoldings.size} · No limit")
+                                TagPill(text = "${state.displayedHoldings.size}")
                             }
                             TextButton(
                                 onClick = { showSortSheet = true },
@@ -337,7 +334,7 @@ fun PortfolioScreen(
                     }
                 }
 
-                // Holdings Rows (Unlimited!)
+                // Holdings rows
                 items(
                     items = state.displayedHoldings,
                     key = { it.assetId }
@@ -368,11 +365,6 @@ fun PortfolioScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text("Portfolios", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Track unlimited portfolios, completely free.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ext.textMuted
-                )
                 Spacer(Modifier.height(6.dp))
                 PortfolioSheetOption(
                     name = "All Portfolios",
@@ -402,7 +394,7 @@ fun PortfolioScreen(
                         showCreatePortfolioDialog = true
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(8.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -430,7 +422,7 @@ fun PortfolioScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 viewModel.selectSort(option)
                                 showSortSheet = false
@@ -536,7 +528,7 @@ private fun HeroBalanceCard(
     val isUp = deltaUsd >= 0.0
 
     StaterisCard(
-        cornerRadius = 24.dp,
+        cornerRadius = 8.dp,
         contentPadding = PaddingValues(top = 20.dp, bottom = 14.dp, start = 18.dp, end = 18.dp)
     ) {
         Text(
@@ -557,7 +549,7 @@ private fun HeroBalanceCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            DeltaPill(
+            ChangePill(
                 percent = deltaPct,
                 amountText = NumberFormatter.formatMoney(deltaUsd, currency, rate, discreet, showPlus = true)
             )
@@ -585,7 +577,7 @@ private fun HeroBalanceCard(
                 val selected = range == state.selectedRange
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(
                             if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                             else Color.Transparent
@@ -619,7 +611,7 @@ private fun HoldingRowCard(
     val isPnlPos = holding.unrealizedPnlUsd.signum() >= 0
 
     StaterisCard(
-        cornerRadius = 18.dp,
+        cornerRadius = 8.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
         onClick = onClick
     ) {
@@ -709,7 +701,7 @@ private fun QuickPillAction(
 ) {
     StaterisCard(
         modifier = modifier,
-        cornerRadius = 14.dp,
+        cornerRadius = 8.dp,
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         onClick = onClick
@@ -740,106 +732,47 @@ private fun WelcomeHeroCard(
     onLoadDemo: () -> Unit
 ) {
     val ext = StaterisThemeTokens.ext
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xFF0F203D),
-                            Color(0xFF0E1728),
-                            Color(0xFF0B2535)
-                        )
-                    )
-                )
-                .padding(24.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StaterisLogo(size = 40.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Welcome to Stateris",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Open-source · Unlimited assets · Watch-only privacy",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF93C5FD)
-                        )
-                    }
-                }
-                Text(
-                    text = "Track unlimited cryptocurrencies, stocks, ETFs, and fiat across multiple portfolios — with automatic on-chain wallet inflow detection across 14 blockchains and full Delta CSV import/export.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFCBD5E1)
-                )
-                Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = onAddTransaction,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(14.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StaterisCard {
+            Text("No transactions yet", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Add a transaction, import a CSV file, or add a wallet address to pick up incoming coins automatically.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onAddTransaction,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Add transaction")
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenCsv,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add First Transaction")
+                    Text("Import CSV", maxLines = 1)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                OutlinedButton(
+                    onClick = onOpenWallets,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onOpenWallets,
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                    ) {
-                        Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Track Wallet", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onOpenCsv,
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                    ) {
-                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Import CSV", maxLines = 1)
-                    }
+                    Text("Add wallet", maxLines = 1)
                 }
             }
         }
 
-        StaterisCard(onClick = onLoadDemo) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Explore with Demo Portfolio", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Loads sample BTC, ETH, SOL, LINK, VOO & NVDA positions with live prices. Clear anytime in Settings.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.textMuted
-                    )
-                }
-            }
+        TextButton(onClick = onLoadDemo, modifier = Modifier.fillMaxWidth()) {
+            Text("Load sample data to try it out", color = ext.textMuted)
         }
     }
 }
@@ -855,7 +788,7 @@ private fun PortfolioSheetOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),

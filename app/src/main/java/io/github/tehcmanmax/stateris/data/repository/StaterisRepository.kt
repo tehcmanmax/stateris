@@ -1,5 +1,6 @@
 package io.github.tehcmanmax.stateris.data.repository
 
+import androidx.room.withTransaction
 import io.github.tehcmanmax.stateris.BuildConfig
 import io.github.tehcmanmax.stateris.data.local.AssetEntity
 import io.github.tehcmanmax.stateris.data.local.PortfolioEntity
@@ -13,8 +14,8 @@ import io.github.tehcmanmax.stateris.data.local.WalletTokenStateEntity
 import io.github.tehcmanmax.stateris.data.preferences.UserPreferencesRepository
 import io.github.tehcmanmax.stateris.data.remote.MarketDataService
 import io.github.tehcmanmax.stateris.data.remote.WalletSyncService
-import io.github.tehcmanmax.stateris.domain.csv.DeltaCsvExporter
-import io.github.tehcmanmax.stateris.domain.csv.DeltaCsvParser
+import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvExporter
+import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvParser
 import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
 import io.github.tehcmanmax.stateris.domain.engine.PortfolioCalculator
 import io.github.tehcmanmax.stateris.domain.model.AlertCondition
@@ -648,48 +649,56 @@ class StaterisRepository(
     }
 
     // -------------------------------------------------------------------------
-    // Delta CSV Import / Export & Full JSON Backup / Restore
+    // CSV Import / Export & Full JSON Backup / Restore
     // -------------------------------------------------------------------------
     suspend fun previewCsvImport(content: String, fileName: String): CsvImportPreview =
         withContext(Dispatchers.IO) {
             val existingIds = db.transactionDao().getAllExternalIds().toSet()
-            DeltaCsvParser.parse(content, fileName, existingIds)
+            TransactionCsvParser.parse(content, fileName, existingIds)
         }
 
+    /**
+     * Imports parsed rows in a single database transaction, so a failure leaves nothing half-imported.
+     * [applyQuoteMovements] moves the currency that was paid/received (per row) alongside the base asset.
+     */
     suspend fun commitCsvImport(
         rows: List<ParsedCsvRow>,
-        portfolioId: Long,
+        requestedPortfolioId: Long,
         skipDuplicates: Boolean,
-        respectSyncHolding: Boolean
+        applyQuoteMovements: Boolean
     ): Int = withContext(Dispatchers.IO) {
+        ensureSeeded()
+        // The screen may hold an id from before "Clear all data" recreated the portfolios.
+        val portfolioId = db.portfolioDao().getById(requestedPortfolioId)?.id
+            ?: db.portfolioDao().getAll().first().id
         var inserted = 0
-        for (row in rows) {
-            if (skipDuplicates && row.isDuplicate) continue
-            val asset = resolveOrCreateAsset(row.baseSymbol, row.baseName, row.baseType)
-            val externalId = if (skipDuplicates) row.dedupKey else null
-            val tx = TransactionEntity(
-                portfolioId = portfolioId,
-                assetId = asset.id,
-                way = row.way,
-                baseAmount = row.baseAmount,
-                quoteAmount = row.quoteAmount,
-                quoteCurrency = row.quoteCurrency,
-                feeAmount = row.feeAmount,
-                feeCurrency = row.feeCurrency,
-                exchange = row.exchange,
-                sentFrom = row.sentFrom,
-                sentTo = row.sentTo,
-                broker = row.broker,
-                notes = row.notes,
-                syncHolding = respectSyncHolding && row.syncBaseHolding,
-                timestampMillis = row.timestampMillis,
-                externalTxId = externalId
-            )
-            val id = db.transactionDao().insertIgnore(tx)
-            if (id > 0L) {
-                inserted++
-                if (respectSyncHolding && row.syncBaseHolding) {
-                    applyQuoteHoldingSync(tx)
+        db.withTransaction {
+            for (row in rows) {
+                if (skipDuplicates && row.isDuplicate) continue
+                val asset = resolveOrCreateAsset(row.baseSymbol, row.baseName, row.baseType)
+                val moveQuote = applyQuoteMovements && row.affectsQuoteHolding
+                val tx = TransactionEntity(
+                    portfolioId = portfolioId,
+                    assetId = asset.id,
+                    way = row.way,
+                    baseAmount = row.baseAmount,
+                    quoteAmount = row.quoteAmount,
+                    quoteCurrency = row.quoteCurrency,
+                    feeAmount = row.feeAmount,
+                    feeCurrency = row.feeCurrency,
+                    exchange = row.exchange,
+                    sentFrom = row.sentFrom,
+                    sentTo = row.sentTo,
+                    broker = row.broker,
+                    notes = row.notes,
+                    syncHolding = moveQuote,
+                    timestampMillis = row.timestampMillis,
+                    externalTxId = if (skipDuplicates) row.dedupKey else null
+                )
+                val id = db.transactionDao().insertIgnore(tx)
+                if (id > 0L) {
+                    inserted++
+                    if (moveQuote) applyQuoteHoldingSync(tx)
                 }
             }
         }
@@ -697,11 +706,11 @@ class StaterisRepository(
         inserted
     }
 
-    suspend fun exportDeltaCsv(portfolioId: Long): String = withContext(Dispatchers.IO) {
+    suspend fun exportTransactionsCsv(portfolioId: Long): String = withContext(Dispatchers.IO) {
         val txs = if (portfolioId == 0L) db.transactionDao().getAllAscending()
         else db.transactionDao().getByPortfolioAscending(portfolioId)
         val assetsById = db.assetDao().getAll().associateBy { it.id }
-        DeltaCsvExporter.exportDeltaTransactionsCsv(txs, assetsById)
+        TransactionCsvExporter.exportTransactionsCsv(txs, assetsById)
     }
 
     suspend fun exportHoldingsCsv(portfolioId: Long): String = withContext(Dispatchers.IO) {
@@ -710,7 +719,7 @@ class StaterisRepository(
         val assetsById = db.assetDao().getAll().associateBy { it.id }
         val method = prefs.current().costBasisMethod
         val summary = PortfolioCalculator.computeSummary(txs, assetsById, method, _marketHealth.value.fxRatesFromUsd)
-        DeltaCsvExporter.exportHoldingsSnapshotCsv(summary.holdings)
+        TransactionCsvExporter.exportHoldingsSnapshotCsv(summary.holdings)
     }
 
     suspend fun exportFullJsonBackup(): String = withContext(Dispatchers.IO) {
@@ -874,6 +883,7 @@ class StaterisRepository(
             AssetType.FIAT -> "fiat:$cleanSym"
             else -> "${type.name.lowercase()}:$cleanSym"
         }
+        db.assetDao().getById(id)?.let { return it }
         val entity = AssetEntity(
             id = id,
             symbol = cleanSym,

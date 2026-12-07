@@ -1,20 +1,18 @@
 package io.github.tehcmanmax.stateris.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -38,12 +36,7 @@ fun AssetBadge(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.12f))
-                )
-            )
-            .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
+            .background(accent.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center
     ) {
         if (!imageLoaded) {

@@ -48,7 +48,7 @@ import io.github.tehcmanmax.stateris.ui.theme.tnum
 @Composable
 fun StaterisCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 8.dp,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color = StaterisThemeTokens.ext.cardBorder,
     contentPadding: PaddingValues = PaddingValues(16.dp),
@@ -70,7 +70,7 @@ fun StaterisCard(
 }
 
 @Composable
-fun DeltaPill(
+fun ChangePill(
     percent: Double,
     amountText: String? = null,
     modifier: Modifier = Modifier,
@@ -91,7 +91,7 @@ fun DeltaPill(
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(bg)
             .padding(
                 horizontal = if (compact) 7.dp else 10.dp,
@@ -135,7 +135,7 @@ fun ChainPill(
     val accent = Color(chain.accentHex)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(accent.copy(alpha = 0.16f))
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -221,7 +221,7 @@ fun MetricTile(
 ) {
     StaterisCard(
         modifier = modifier,
-        cornerRadius = 16.dp,
+        cornerRadius = 8.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
@@ -263,7 +263,7 @@ fun StaterisSearchBar(
     val ext = StaterisThemeTokens.ext
     Surface(
         modifier = modifier.fillMaxWidth().height(46.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, ext.cardBorder)
     ) {

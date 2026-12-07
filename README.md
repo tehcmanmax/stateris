@@ -2,37 +2,28 @@
 
 # Stateris
 
-**Open-source, free, zero-limits crypto & multi-asset portfolio tracker for Android.**
+**Open-source crypto & multi-asset portfolio tracker for Android.**
 
-*Named after the ancient Greek statḗr ("balance / standard coin") — built as a private, community-owned alternative to Delta Investment Tracker.*
+*Named after the ancient Greek statḗr ("balance / standard coin").*
 
-[![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-22D3EE?style=for-the-badge&logo=android&logoColor=080A0F)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fstateris)
-[![Latest Release](https://img.shields.io/github/v/release/tehcmanmax/stateris?style=for-the-badge&color=3B82F6)](https://github.com/tehcmanmax/stateris/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
-[![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-6366F1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tehcmanmax/stateris/releases)
+[![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-5B83B0?style=flat-square&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fstateris)
+[![Latest Release](https://img.shields.io/github/v/release/tehcmanmax/stateris?style=flat-square)](https://github.com/tehcmanmax/stateris/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-4FAF7A?style=flat-square)](./LICENSE)
+[![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-777?style=flat-square&logo=android&logoColor=white)](https://github.com/tehcmanmax/stateris/releases)
 
-[Landing Page](https://tehcmanmax.github.io/stateris/) · [Import into Obtainium](#easy-install-with-obtainium) · [Delta CSV Guide](#delta-compatible-csv-import--export) · [Wallet Tracking](#automatic-wallet-inflow-tracking-14-chains) · [Free-Quota Architecture](#free-hosting--maximum-quota-architecture)
+[Landing Page](https://tehcmanmax.github.io/stateris/) · [Install with Obtainium](#easy-install-with-obtainium) · [CSV import/export](#csv-import--export) · [Wallet Tracking](#automatic-wallet-inflow-tracking-14-chains)
 
 </div>
 
 ---
 
-## Why Stateris?
+## What it does
 
-Proprietary portfolio apps like Delta gate asset limits, portfolio counts, analytics, and multi-wallet connections behind expensive subscriptions while collecting account telemetry. **Stateris** puts everything on your Android device — **100% free, open source (GPL-3.0), local-first, and unlimited**.
-
-| Capability | Delta (Free Tier) | **Stateris** |
-| :--- | :---: | :---: |
-| Tracked assets & watchlist | Limited | **Unlimited** |
-| Multiple portfolios | Limited | **Unlimited** |
-| Watch-only wallet connections | Capped | **Unlimited (14 chains)** |
-| Auto on-chain inflow detection | Paid / limited | **Free & background-synced** |
-| Pro analytics & allocation donut | Paid (PRO) | **Free forever** |
-| Cost-basis methods (WAC / FIFO / LIFO) | Limited | **All 3 included (`BigDecimal`)** |
-| Delta CSV import & export | Yes | **100% compatible + duplicate guard** |
-| Custom / unlisted contract tokens | Unsupported | **Supported (DefiLlama + manual)** |
-| Unlimited price alerts | Limited | **Unlimited (local WorkManager)** |
-| Account required / tracking | Yes | **None — 100% local SQLite** |
+- Track crypto, stocks, ETFs, funds, commodities, forex and cash across several portfolios.
+- Add public wallet addresses (14 chains) and incoming coins are picked up automatically.
+- Import and export transactions as CSV, plus a full JSON backup.
+- WAC / FIFO / LIFO cost basis, realized and unrealized profit/loss, price alerts.
+- Everything is stored on the phone. No account, no tracking. GPL-3.0.
 
 ---
 
@@ -64,7 +55,7 @@ obtainium://add/https://github.com/tehcmanmax/stateris
 ## Core Features
 
 - **Modern Native Android UI (Jetpack Compose + Material 3):** Obsidian Dark, **OLED Pure Black (`#000000`)**, and Light themes, edge-to-edge layout, tabular lining numerals (`tnum`), interactive touch-scrubbable charts (`1H`, `24H`, `1W`, `1M`, `3M`, `1Y`, `ALL`) with haptic feedback, and 7-day inline sparklines.
-- **Exact `BigDecimal` Ledger Engine:** Supports `BUY`, `SELL`, `DEPOSIT`, `WITHDRAW`, `TRANSFER`, `DIVIDEND`, `AIRDROP`, `STAKING`, `MINING`, `FORK`, and `OTHER` with **WAC**, **FIFO**, and **LIFO** accounting, realized & unrealized P/L, break-even price, fee audits, and Delta-style **Sync Holding** cash deduction.
+- **Exact `BigDecimal` Ledger Engine:** Supports `BUY`, `SELL`, `DEPOSIT`, `WITHDRAW`, `TRANSFER`, `DIVIDEND`, `AIRDROP`, `STAKING`, `MINING`, `FORK`, and `OTHER` with **WAC**, **FIFO**, and **LIFO** accounting, realized & unrealized P/L, break-even price, fee audits, and **Sync Holding** cash deduction.
 - **Multi-Asset Coverage:** Cryptocurrencies (15,000+ via CoinGecko, Binance, CoinPaprika & DefiLlama contract lookup), plus Stocks, ETFs/Funds, Indices, Commodities, Forex (Yahoo Finance), and Fiat currencies (`USD`, `EUR`, `GBP`, `CHF`, `JPY`, `CAD`, `AUD`, `PLN`, `SEK`, `BRL`, `INR`, `BTC`, `ETH`).
 - **Crypto Security & Privacy Best Practices:**
   - **Strictly Watch-Only:** Stateris never requests private keys or mnemonics and **actively blocks accidental pastes** of 12/24-word seed phrases, 64-hex private keys, and Bitcoin WIF keys.
@@ -73,7 +64,7 @@ obtainium://add/https://github.com/tehcmanmax/stateris
   - **Biometric / Device Lock:** Optional fingerprint, face, or PIN prompt on launch.
   - **Scam & Dust Token Filter:** Automatically ignores phishing airdrop tokens containing URLs/claim bait and configurable micro-dust under a USD threshold.
   - **Tx-Hash Deduplication:** Unique database index on `externalTxId` prevents duplicate wallet or CSV entries across repeated syncs.
-- **Portfolio Analytics & Unlimited Alerts:** Allocation donut charts (by Asset, Asset Class, or Exchange/Wallet), diversification score (inverse HHI), stablecoin exposure, top performers, fee breakdown by currency, and background local price alerts (`Above`, `Below`, `+% 24h`, `-% 24h`).
+- **Portfolio Analytics & Alerts:** Allocation donut charts (by Asset, Asset Class, or Exchange/Wallet), diversification score (inverse HHI), stablecoin exposure, top performers, fee breakdown by currency, and background local price alerts (`Above`, `Below`, `+% 24h`, `-% 24h`).
 
 ---
 
@@ -102,22 +93,23 @@ Add any public address under the **Wallets** tab. Stateris auto-detects the bloc
 
 ---
 
-## Delta-Compatible CSV Import & Export
+## CSV Import & Export
 
-Open **Settings → CSV Import / Export & Backup** (or tap **Delta CSV** on the Portfolio screen).
+Open **Settings → CSV Import / Export & Backup** (or tap **CSV** on the Portfolio screen).
 
-- **Import CSV:** Uses Android's Storage Access Framework (no storage permissions required).
-  - Supports official **Delta v2 CSV**, **Delta Legacy CSV**, and generic exchange CSVs (comma, semicolon, or tab separated, European or US decimals).
-  - **Auto-skips Delta template instructional rows** above the header.
-  - Parses bracketed names such as `SOL (Solana)` or `RENDER* (RENDER)`.
-  - Shows a **live import preview** with detected assets, row warnings, and **duplicate skipping** before committing.
-- **Export Transactions CSV (Delta format):**
+- **Import CSV:** pick a file with Android's file picker (no storage permission needed).
+  - Comma, semicolon or tab separated; US or European decimals; ISO 8601, RFC 2822 and `yyyy-MM-dd HH:mm:ss±hh:mm` dates.
+  - Instruction rows above the header are skipped. Names like `SOL (Solana)` are understood.
+  - A preview shows detected assets, warnings, duplicates, and **how much each balance will change** before anything is saved.
+  - Rows with an unknown transaction type are skipped with a warning (they are never counted as purchases).
+  - For trades paid in another currency (e.g. ETH bought with BTC), the paid currency is subtracted too. A `Sync Base Holding` column, if present, decides this per row.
+- **Export transactions CSV:**
   ```csv
   Date,Way,Base amount,Base currency (name),Base type,Quote amount,Quote currency (name),Exchange,Sent/Received from,Sent to,Fee amount,Fee currency (name),Broker,Notes,Sync Base Holding
   ```
-- **Export Holdings Snapshot CSV:** Current quantities, avg buy prices, live prices, cost basis, unrealized/realized P/L, fees, allocation %, and 24h changes.
-- **Full JSON Backup & Restore:** One file containing all portfolios, custom assets, transactions, watched wallets, alerts, and watchlist.
-- Sample ready-to-test file: [`samples/delta-sample-import.csv`](./samples/delta-sample-import.csv).
+- **Export holdings CSV:** quantity, average buy price, current price, cost basis, profit/loss and allocation per asset.
+- **Full JSON backup & restore:** portfolios, custom assets, transactions, wallets, alerts and watchlist in one file.
+- Sample file: [`samples/sample-import.csv`](./samples/sample-import.csv).
 
 ---
 
@@ -133,7 +125,7 @@ flowchart LR
     Device -->|"Stocks, ETFs, Indices"| Yahoo["Yahoo Finance v8"]
     Device -->|"Fiat FX"| FX["Frankfurter ECB / ER-API"]
     Device -->|"On-Chain Wallets"| Chains["Mempool · Blockscout · Routescan\nPublicNode · Solana · TronGrid · XRPL"]
-    Device -.->|"Zero-limit CDN Fallback"| Pages["GitHub Pages (Fastly CDN)\nmarket-snapshot.json"]
+    Device -.->|"CDN fallback"| Pages["GitHub Pages (Fastly CDN)\nmarket-snapshot.json"]
     Device -.->|"Optional Edge Cache"| CF["Cloudflare Worker\n(100k req/day free + Cache API)"]
     Actions["GitHub Actions\n(Hourly Cron)"] --> Pages
 ```

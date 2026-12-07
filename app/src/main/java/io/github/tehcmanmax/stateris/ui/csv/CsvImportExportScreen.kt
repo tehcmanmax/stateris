@@ -61,7 +61,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tehcmanmax.stateris.data.preferences.UserPreferences
 import io.github.tehcmanmax.stateris.data.repository.StaterisRepository
-import io.github.tehcmanmax.stateris.domain.csv.DeltaCsvExporter
+import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvExporter
 import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
 import io.github.tehcmanmax.stateris.domain.model.CsvImportPreview
 import io.github.tehcmanmax.stateris.ui.components.SectionHeader
@@ -88,13 +88,14 @@ fun CsvImportExportScreen(
     var targetPortfolioId by remember { mutableLongStateOf(0L) }
     var preview by remember { mutableStateOf<CsvImportPreview?>(null) }
     var skipDuplicates by remember { mutableStateOf(true) }
-    var respectSyncHolding by remember { mutableStateOf(false) }
+    var applyQuoteMovements by remember { mutableStateOf(true) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(portfolios, prefs.selectedPortfolioId) {
-        if (targetPortfolioId == 0L && portfolios.isNotEmpty()) {
+        // Also re-pick when the remembered portfolio no longer exists (e.g. after clearing data).
+        if (portfolios.isNotEmpty() && portfolios.none { it.id == targetPortfolioId }) {
             targetPortfolioId = portfolios.firstOrNull { it.id == prefs.selectedPortfolioId }?.id
                 ?: portfolios.first().id
         }
@@ -222,7 +223,7 @@ fun CsvImportExportScreen(
             statusMessage?.let { msg ->
                 val color = if (statusIsError) ext.loss else ext.gain
                 StaterisCard(
-                    cornerRadius = 14.dp,
+                    cornerRadius = 8.dp,
                     containerColor = color.copy(alpha = 0.14f),
                     borderColor = color.copy(alpha = 0.4f),
                     contentPadding = PaddingValues(14.dp)
@@ -258,12 +259,12 @@ fun CsvImportExportScreen(
 
             // IMPORT CSV SECTION
             SectionHeader(
-                title = "Import CSV (Delta Compatible)",
-                subtitle = "Supports Delta v2, Delta Legacy & generic exchange CSVs"
+                title = "Import CSV",
+                subtitle = "Transactions from a CSV file"
             )
             StaterisCard {
                 Text(
-                    "Automatically skips Delta template instruction rows, parses bracket names like SOL (Solana), handles RFC 2822 / ISO 8601 dates, and prevents duplicate imports.",
+                    "Pick a CSV with one transaction per row. You'll see a preview before anything is saved. Use the template if you're building a file by hand.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -272,7 +273,7 @@ fun CsvImportExportScreen(
                     Button(
                         onClick = { openCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -281,12 +282,12 @@ fun CsvImportExportScreen(
                     OutlinedButton(
                         onClick = {
                             shareTempFile(
-                                "stateris-delta-template.csv",
-                                DeltaCsvExporter.sampleDeltaTemplateCsv(),
+                                "stateris-import-template.csv",
+                                TransactionCsvExporter.sampleTemplateCsv(),
                                 "text/csv"
                             )
                         },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -320,6 +321,24 @@ fun CsvImportExportScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.textMuted
                         )
+                    }
+                    val changes = p.netChanges
+                    if (changes.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Balance change after import", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                        changes.take(12).forEach { (sym, qty) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(sym, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    (if (qty.signum() > 0) "+" else "") + qty.toPlainString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (qty.signum() < 0) ext.loss else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        if (changes.size > 12) {
+                            Text("…and ${changes.size - 12} more", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        }
                     }
                     if (p.duplicateCount > 0) {
                         Spacer(Modifier.height(4.dp))
@@ -373,29 +392,41 @@ fun CsvImportExportScreen(
                         Switch(checked = skipDuplicates, onCheckedChange = { skipDuplicates = it })
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Apply 'Sync Base Holding' rows", style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = respectSyncHolding, onCheckedChange = { respectSyncHolding = it })
+                        Column(Modifier.weight(1f)) {
+                            Text("Also move the paid currency", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "e.g. buying ETH with BTC subtracts the BTC",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
+                        Switch(checked = applyQuoteMovements, onCheckedChange = { applyQuoteMovements = it })
                     }
                     Spacer(Modifier.height(10.dp))
                     val countToImport = if (skipDuplicates) p.importableCount else p.rows.size
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { preview = null }, modifier = Modifier.weight(0.4f), shape = RoundedCornerShape(12.dp)) {
+                        OutlinedButton(onClick = { preview = null }, modifier = Modifier.weight(0.4f), shape = RoundedCornerShape(8.dp)) {
                             Text("Cancel")
                         }
                         Button(
                             enabled = countToImport > 0,
                             onClick = {
                                 scope.launch {
-                                    val pid = if (targetPortfolioId > 0L) targetPortfolioId else repo.getDefaultPortfolioId()
-                                    val inserted = repo.commitCsvImport(p.rows, pid, skipDuplicates, respectSyncHolding)
-                                    preview = null
-                                    statusMessage = "Imported $inserted transaction(s) successfully! Refreshing live prices…"
-                                    statusIsError = false
-                                    repo.refreshMarketCatalog(force = true)
+                                    runCatching {
+                                        repo.commitCsvImport(p.rows, targetPortfolioId, skipDuplicates, applyQuoteMovements)
+                                    }.onSuccess { inserted ->
+                                        preview = null
+                                        statusMessage = "Imported $inserted transaction(s)."
+                                        statusIsError = false
+                                        runCatching { repo.refreshMarketCatalog(force = true) }
+                                    }.onFailure {
+                                        statusMessage = "Import failed, nothing was saved: ${it.message ?: it.javaClass.simpleName}"
+                                        statusIsError = true
+                                    }
                                 }
                             },
                             modifier = Modifier.weight(0.6f),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Text("Import $countToImport Row${if (countToImport == 1) "" else "s"}")
                         }
@@ -406,12 +437,12 @@ fun CsvImportExportScreen(
             // EXPORT CSV SECTION
             SectionHeader(
                 title = "Export CSV",
-                subtitle = "100% portable — re-import into Stateris, Delta, or Excel"
+                subtitle = "Opens in any spreadsheet app and can be imported again"
             )
             StaterisCard {
-                Text("Delta-Compatible Transactions CSV", style = MaterialTheme.typography.titleSmall)
+                Text("Transactions CSV", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Includes Date, Way, Base amount, Base currency (name), Base type, Quote amount, Exchange, Sent/Received from, Sent to, Fees, Broker, Notes & Sync Base Holding.",
+                    "Every transaction with date, type, amounts, prices, fees, exchange and notes.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.textMuted
                 )
@@ -420,12 +451,12 @@ fun CsvImportExportScreen(
                     Button(
                         onClick = {
                             scope.launch {
-                                pendingExportText = repo.exportDeltaCsv(prefs.selectedPortfolioId)
-                                saveFileLauncher.launch("stateris-delta-transactions-$today.csv")
+                                pendingExportText = repo.exportTransactionsCsv(prefs.selectedPortfolioId)
+                                saveFileLauncher.launch("stateris-transactions-$today.csv")
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -434,11 +465,11 @@ fun CsvImportExportScreen(
                     OutlinedButton(
                         onClick = {
                             scope.launch {
-                                val csv = repo.exportDeltaCsv(prefs.selectedPortfolioId)
-                                shareTempFile("stateris-delta-transactions-$today.csv", csv, "text/csv")
+                                val csv = repo.exportTransactionsCsv(prefs.selectedPortfolioId)
+                                shareTempFile("stateris-transactions-$today.csv", csv, "text/csv")
                             }
                         },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -452,7 +483,7 @@ fun CsvImportExportScreen(
 
                 Text("Holdings Snapshot CSV", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Summary table of every tracked asset with quantity, avg buy price, live price, market value, unrealized & realized P/L, fees, and allocation %.",
+                    "One row per asset: quantity, average buy price, current price, value and profit/loss.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.textMuted
                 )
@@ -466,7 +497,7 @@ fun CsvImportExportScreen(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -479,7 +510,7 @@ fun CsvImportExportScreen(
                                 shareTempFile("stateris-holdings-$today.csv", csv, "text/csv")
                             }
                         },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
@@ -489,7 +520,7 @@ fun CsvImportExportScreen(
             // FULL JSON BACKUP / RESTORE
             SectionHeader(
                 title = "Full Local Backup (JSON)",
-                subtitle = "Portfolios, wallets, alerts, watchlist, custom assets & ledger"
+                subtitle = "Everything in the app, for moving to another phone"
             )
             StaterisCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -501,7 +532,7 @@ fun CsvImportExportScreen(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -510,7 +541,7 @@ fun CsvImportExportScreen(
                     OutlinedButton(
                         onClick = { openJsonLauncher.launch(arrayOf("application/json", "*/*")) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))

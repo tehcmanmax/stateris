@@ -115,7 +115,7 @@ fun SettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("CSV Import / Export & Backup", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Delta-compatible CSV, Holdings snapshot & full JSON backup",
+                            "Transactions CSV, holdings CSV and full backup",
                             style = MaterialTheme.typography.bodySmall,
                             color = ext.textMuted
                         )
@@ -332,7 +332,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "100% local-first financial data. No accounts, no paywalls, no asset limits, no telemetry.",
+                    "Your data stays on this phone. No account, no tracking.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -571,7 +571,7 @@ private fun SheetChoice(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically

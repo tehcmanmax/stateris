@@ -32,7 +32,7 @@ enum class AssetType(val label: String, val shortLabel: String) {
 @Serializable
 enum class TransactionWay(
     val label: String,
-    val deltaCode: String,
+    val csvCode: String,
     val addsQuantity: Boolean,
     val removesQuantity: Boolean,
     val isIncome: Boolean = false
@@ -50,20 +50,28 @@ enum class TransactionWay(
     OTHER("Other", "OTHER", true, false);
 
     companion object {
-        fun parse(raw: String?): TransactionWay {
-            val v = raw?.trim()?.uppercase()?.replace("-", "_")?.replace(" ", "_") ?: return OTHER
+        fun parse(raw: String?): TransactionWay = parseOrNull(raw) ?: OTHER
+
+        /** Returns null for blank or unrecognized values so importers can flag them instead of guessing. */
+        fun parseOrNull(raw: String?): TransactionWay? {
+            val v = raw?.trim()?.uppercase()?.replace("-", "_")?.replace(" ", "_")
+                ?.takeIf { it.isNotEmpty() } ?: return null
             return when (v) {
-                "BUY", "BOUGHT", "PURCHASE", "BID", "TRADE_BUY", "MARKET_BUY", "LIMIT_BUY" -> BUY
-                "SELL", "SOLD", "SALE", "ASK", "TRADE_SELL", "MARKET_SELL", "LIMIT_SELL" -> SELL
-                "DEPOSIT", "RECEIVE", "RECEIVED", "IN", "INFLOW", "TRANSFER_IN", "SEND_IN" -> DEPOSIT
-                "WITHDRAW", "WITHDRAWAL", "SEND", "SENT", "OUT", "OUTFLOW", "TRANSFER_OUT", "SPEND" -> WITHDRAW
-                "TRANSFER", "MOVE", "INTERNAL", "SELF_TRANSFER" -> TRANSFER
-                "DIVIDEND", "DIVIDENDS", "CASH_DIVIDEND", "DISTRIBUTION" -> DIVIDEND
+                "BUY", "BOUGHT", "PURCHASE", "BID", "TRADE_BUY", "MARKET_BUY", "LIMIT_BUY",
+                "KAUF", "KAUFEN", "GEKAUFT" -> BUY
+                "SELL", "SOLD", "SALE", "ASK", "TRADE_SELL", "MARKET_SELL", "LIMIT_SELL",
+                "VERKAUF", "VERKAUFEN", "VERKAUFT" -> SELL
+                "DEPOSIT", "RECEIVE", "RECEIVED", "IN", "INFLOW", "TRANSFER_IN", "SEND_IN",
+                "EINZAHLUNG", "EINGANG", "ERHALTEN" -> DEPOSIT
+                "WITHDRAW", "WITHDRAWAL", "SEND", "SENT", "OUT", "OUTFLOW", "TRANSFER_OUT", "SPEND",
+                "AUSZAHLUNG", "AUSGANG", "GESENDET" -> WITHDRAW
+                "TRANSFER", "MOVE", "INTERNAL", "SELF_TRANSFER", "ÜBERTRAGUNG", "UEBERTRAGUNG", "UMBUCHUNG" -> TRANSFER
+                "DIVIDEND", "DIVIDENDS", "CASH_DIVIDEND", "DISTRIBUTION", "DIVIDENDE" -> DIVIDEND
                 "AIRDROP", "GIFT", "BONUS", "REWARD", "CASHBACK" -> AIRDROP
                 "STAKING", "STAKE_REWARD", "STAKING_REWARD", "INTEREST", "YIELD", "EARN" -> STAKING
                 "MINING", "MINED", "POW" -> MINING
                 "FORK", "HARD_FORK", "CHAIN_SPLIT" -> FORK
-                else -> entries.firstOrNull { it.name == v } ?: OTHER
+                else -> entries.firstOrNull { it.name == v }
             }
         }
     }

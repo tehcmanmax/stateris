@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import io.github.tehcmanmax.stateris.domain.model.Blockchain
 import kotlinx.coroutines.flow.Flow
 
@@ -71,10 +72,12 @@ interface AssetDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(asset: AssetEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // @Upsert updates rows in place. REPLACE would delete + re-insert, which breaks the
+    // transactions -> assets foreign key (and cascades away price alerts).
+    @Upsert
     suspend fun upsert(asset: AssetEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(assets: List<AssetEntity>)
 
     @Query("UPDATE assets SET isWatchlisted = :watched WHERE id = :assetId")
