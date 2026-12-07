@@ -63,6 +63,7 @@ import io.github.tehcmanmax.stateris.data.repository.StaterisRepository
 import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvExporter
 import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
 import io.github.tehcmanmax.stateris.domain.model.CsvImportPreview
+import io.github.tehcmanmax.stateris.domain.model.TransactionCsvBalances
 import io.github.tehcmanmax.stateris.ui.components.SectionHeader
 import io.github.tehcmanmax.stateris.ui.components.StaterisCard
 import io.github.tehcmanmax.stateris.ui.components.TagPill
@@ -326,7 +327,8 @@ fun CsvImportExportScreen(
                             color = ext.textMuted
                         )
                     }
-                    val changes = p.netChanges
+                    val rowsToImport = if (skipDuplicates) p.rows.filterNot { it.isDuplicate } else p.rows
+                    val changes = TransactionCsvBalances.netChanges(rowsToImport, applyQuoteMovements)
                     if (changes.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text("Balance change after import", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)

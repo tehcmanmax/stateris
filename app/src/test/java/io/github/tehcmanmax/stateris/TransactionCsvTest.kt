@@ -2,14 +2,17 @@ package io.github.tehcmanmax.stateris
 
 import io.github.tehcmanmax.stateris.data.local.AssetEntity
 import io.github.tehcmanmax.stateris.data.local.TransactionEntity
+import io.github.tehcmanmax.stateris.domain.csv.QuoteHoldingSyncMatcher
 import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvExporter
 import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvParser
 import io.github.tehcmanmax.stateris.domain.model.AssetType
+import io.github.tehcmanmax.stateris.domain.model.TransactionCsvBalances
 import io.github.tehcmanmax.stateris.domain.model.TransactionWay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.math.BigDecimal
 
 class TransactionCsvTest {
 
@@ -148,7 +151,141 @@ class TransactionCsvTest {
         assertFalse(preview.rows[0].affectsQuoteHolding)
         assertTrue(preview.rows[1].affectsQuoteHolding)
         val net = preview.netChanges.toMap()
-        assertEquals(0, net.getValue("ETH").compareTo(java.math.BigDecimal("7")))
-        assertEquals(0, net.getValue("BTC").compareTo(java.math.BigDecimal("0.1")))
+        assertEquals(0, net.getValue("ETH").compareTo(BigDecimal("7")))
+        assertEquals(0, net.getValue("BTC").compareTo(BigDecimal("0.1")))
+    }
+
+    @Test
+    fun `does not double count quote when companion synced counter-rows are already in the CSV`() {
+        val csv = """
+            Date,Way,Base amount,Base currency (name),Base type,Quote amount,Quote currency,Exchange,Sent/Received from,Sent to,Fee amount,Fee currency (name),Broker,Notes,Sync Base Holding
+            2025-08-14T23:20:05.000Z,BUY,1.0,ETH (Ethereum),CRYPTO,2500,USD,Binance,,,,,,Initial buy,false
+            2025-08-14T23:20:05.000Z,SELL,0.2,ETH (Ethereum),CRYPTO,0.00768396,BTC,DGA,,,0.00005,ETH,,,true
+            2025-08-14T23:20:05.000Z,BUY,0.00768198,BTC (Bitcoin),CRYPTO,909.30,USD,DGA,,,,,,SYNC-BASE-HOLDINGS_SELL_ETH/BTC,false
+            2026-01-14T18:09:47.000Z,BUY,0.6427,XMR (Monero),CRYPTO,0.1491064,ETH,DGA,,,0.002,XMR,,,true
+            2026-01-14T18:09:47.000Z,SELL,0.1495704,ETH (Ethereum),CRYPTO,501.77,USD,DGA,,,,,,SYNC-BASE-HOLDINGS_BUY_XMR/ETH,false
+        """.trimIndent()
+
+        val preview = TransactionCsvParser.parse(csv, "exported-with-sync-legs.csv")
+        assertTrue(preview.warnings.isEmpty())
+        // Sync flag column is preserved, but synthetic quote sync is suppressed because the legs are already in the file.
+        assertTrue(preview.rows[1].syncBaseHolding)
+        assertFalse(preview.rows[1].affectsQuoteHolding)
+        assertTrue(preview.rows[3].syncBaseHolding)
+        assertFalse(preview.rows[3].affectsQuoteHolding)
+
+        val net = preview.netChanges.toMap()
+        assertEquals(0, net.getValue("BTC").compareTo(BigDecimal("0.00768198")))
+        assertEquals(0, net.getValue("ETH").compareTo(BigDecimal("0.6504296")))
+        assertEquals(0, net.getValue("XMR").compareTo(BigDecimal("0.6427")))
+    }
+
+    @Test
+    fun `round trip of Stateris exported synced transaction does not double count quote`() {
+        val eth = AssetEntity(id = "ethereum", symbol = "ETH", name = "Ethereum", type = AssetType.CRYPTO)
+        val btc = AssetEntity(id = "bitcoin", symbol = "BTC", name = "Bitcoin", type = AssetType.CRYPTO)
+        val ts = 1_778_000_000_000L
+        val txs = listOf(
+            TransactionEntity(
+                id = 1, portfolioId = 1, assetId = "bitcoin", way = TransactionWay.BUY,
+                baseAmount = "1", quoteAmount = "60000", quoteCurrency = "USD",
+                timestampMillis = ts - 86_400_000L
+            ),
+            TransactionEntity(
+                id = 2, portfolioId = 1, assetId = "ethereum", way = TransactionWay.BUY,
+                baseAmount = "10", quoteAmount = "0.5", quoteCurrency = "BTC",
+                syncHolding = true, timestampMillis = ts
+            ),
+            TransactionEntity(
+                id = 3, portfolioId = 1, assetId = "bitcoin", way = TransactionWay.WITHDRAW,
+                baseAmount = "0.5", quoteCurrency = "BTC",
+                notes = QuoteHoldingSyncMatcher.staterisSyncNote(TransactionWay.BUY, "ethereum"),
+                syncHolding = false, timestampMillis = ts
+            )
+        )
+
+        val exported = TransactionCsvExporter.exportTransactionsCsv(txs, mapOf("bitcoin" to btc, "ethereum" to eth))
+        val parsed = TransactionCsvParser.parse(exported, "stateris-roundtrip.csv")
+
+        assertTrue(parsed.warnings.isEmpty())
+        assertTrue(parsed.rows[1].syncBaseHolding)
+        assertFalse(parsed.rows[1].affectsQuoteHolding)
+        val net = parsed.netChanges.toMap()
+        assertEquals(0, net.getValue("BTC").compareTo(BigDecimal("0.5")))
+        assertEquals(0, net.getValue("ETH").compareTo(BigDecimal("10")))
+    }
+
+    @Test
+    fun `generic two-leg swap without sync column does not double count, while unrelated same-day trade still moves quote`() {
+        val twoLegCsv = """
+            Date,Way,Base amount,Base currency (name),Base type,Quote amount,Quote currency
+            2026-01-01T12:00:00Z,BUY,1,ETH,CRYPTO,0.05,BTC
+            2026-01-01T12:00:00Z,SELL,0.05,BTC,CRYPTO,3000,USD
+        """.trimIndent()
+        val twoLegPreview = TransactionCsvParser.parse(twoLegCsv, "swap.csv")
+        assertFalse(twoLegPreview.rows[0].affectsQuoteHolding)
+        val twoLegNet = twoLegPreview.netChanges.toMap()
+        assertEquals(0, twoLegNet.getValue("ETH").compareTo(BigDecimal("1")))
+        assertEquals(0, twoLegNet.getValue("BTC").compareTo(BigDecimal("-0.05")))
+
+        val unrelatedSameDayCsv = """
+            Date,Way,Base amount,Base currency (name),Base type,Quote amount,Quote currency
+            2026-01-01,BUY,1,ETH,CRYPTO,0.05,BTC
+            2026-01-01,SELL,2,BTC,CRYPTO,120000,USD
+        """.trimIndent()
+        val unrelatedPreview = TransactionCsvParser.parse(unrelatedSameDayCsv, "date-only.csv")
+        assertTrue(unrelatedPreview.rows[0].affectsQuoteHolding)
+        val unrelatedNet = unrelatedPreview.netChanges.toMap()
+        assertEquals(0, unrelatedNet.getValue("BTC").compareTo(BigDecimal("-2.05")))
+
+        // Turning off applyQuoteMovements in preview reflects the switch immediately.
+        val noQuoteNet = TransactionCsvBalances.netChanges(unrelatedPreview.rows, applyQuoteMovements = false).toMap()
+        assertEquals(0, noQuoteNet.getValue("BTC").compareTo(BigDecimal("-2")))
+    }
+
+    @Test
+    fun `repair finder removes redundant synthetic sync rows but preserves legitimate manual syncs`() {
+        val btc = AssetEntity(id = "bitcoin", symbol = "BTC", name = "Bitcoin", type = AssetType.CRYPTO)
+        val eth = AssetEntity(id = "ethereum", symbol = "ETH", name = "Ethereum", type = AssetType.CRYPTO)
+        val assets = mapOf(btc.id to btc, eth.id to eth)
+        val tsImported = 1_755_213_605_000L
+        val tsManual = 1_760_000_000_000L
+
+        val txs = listOf(
+            // Imported trade whose CSV already carried SYNC-BASE-HOLDINGS + an extra synthetic row from an older version
+            TransactionEntity(
+                id = 10, portfolioId = 1, assetId = eth.id, way = TransactionWay.SELL,
+                baseAmount = "0.2001032", quoteAmount = "0.00768396288", quoteCurrency = "BTC",
+                syncHolding = true, timestampMillis = tsImported, externalTxId = "csv:parent"
+            ),
+            TransactionEntity(
+                id = 11, portfolioId = 1, assetId = btc.id, way = TransactionWay.DEPOSIT,
+                baseAmount = "0.00768396288", quoteCurrency = "BTC",
+                notes = QuoteHoldingSyncMatcher.staterisSyncNote(TransactionWay.SELL, eth.id),
+                syncHolding = false, timestampMillis = tsImported, externalTxId = null
+            ),
+            TransactionEntity(
+                id = 12, portfolioId = 1, assetId = btc.id, way = TransactionWay.BUY,
+                baseAmount = "0.00768198144", quoteAmount = "909.30", quoteCurrency = "USD",
+                notes = "SYNC-BASE-HOLDINGS_SELL_ETH/BTC",
+                syncHolding = false, timestampMillis = tsImported, externalTxId = "csv:companion"
+            ),
+            // Legitimate manually-entered synced trade with no other companion leg
+            TransactionEntity(
+                id = 20, portfolioId = 1, assetId = eth.id, way = TransactionWay.BUY,
+                baseAmount = "1", quoteAmount = "0.05", quoteCurrency = "BTC",
+                syncHolding = true, timestampMillis = tsManual, externalTxId = null
+            ),
+            TransactionEntity(
+                id = 21, portfolioId = 1, assetId = btc.id, way = TransactionWay.WITHDRAW,
+                baseAmount = "0.05", quoteCurrency = "BTC",
+                notes = QuoteHoldingSyncMatcher.staterisSyncNote(TransactionWay.BUY, eth.id),
+                syncHolding = false, timestampMillis = tsManual, externalTxId = null
+            )
+        )
+
+        val (deleteIds, clearParentIds) = QuoteHoldingSyncMatcher.findRedundantSyntheticSyncs(txs, assets)
+        assertEquals(listOf(11L), deleteIds)
+        assertEquals(listOf(10L), clearParentIds)
     }
 }

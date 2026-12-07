@@ -8,7 +8,10 @@ import java.math.BigDecimal
  */
 object TransactionCsvBalances {
 
-    fun netChanges(rows: List<ParsedCsvRow>): List<Pair<String, BigDecimal>> {
+    fun netChanges(
+        rows: List<ParsedCsvRow>,
+        applyQuoteMovements: Boolean = true
+    ): List<Pair<String, BigDecimal>> {
         val totals = linkedMapOf<String, BigDecimal>()
         fun add(symbol: String?, amount: BigDecimal) {
             if (symbol.isNullOrBlank() || amount.signum() == 0) return
@@ -30,7 +33,7 @@ object TransactionCsvBalances {
                 else -> if (row.way.addsQuantity) add(row.baseSymbol, base)
             }
 
-            if (row.affectsQuoteHolding) {
+            if (applyQuoteMovements && row.affectsQuoteHolding) {
                 val quote = row.quoteAmount?.toBigDecimalOrNull() ?: continue
                 when (row.way) {
                     TransactionWay.BUY -> add(row.quoteCurrency, quote.negate())

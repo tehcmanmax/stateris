@@ -2,6 +2,13 @@
 
 All notable changes to **Stateris** are documented here.
 
+## [1.0.5] - 2026-12-07
+
+### Fixed
+- CSV imports no longer double-count quote-currency movements when a trade row has `Sync Base Holding = true` (or a crypto-for-crypto pair without a sync column) and its companion counter-leg row is already present in the file, including on Stateris CSV export/re-import round-trips.
+- Existing ledgers affected by earlier imports automatically remove redundant auto-generated `"Synced holding from …"` rows on startup and after JSON backup restore, while leaving legitimate synced trades untouched.
+- CSV import preview balance changes now update live when toggling "Skip duplicate transactions" or "Also move the paid currency".
+
 ## [1.0.4] - 2026-12-07
 
 ### Added
