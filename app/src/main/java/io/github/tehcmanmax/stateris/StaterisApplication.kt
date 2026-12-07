@@ -6,6 +6,7 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import io.github.tehcmanmax.stateris.di.AppContainer
+import io.github.tehcmanmax.stateris.worker.AutoBackupWorker
 import io.github.tehcmanmax.stateris.worker.NotificationHelper
 import io.github.tehcmanmax.stateris.worker.WalletAndAlertSyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,7 @@ class StaterisApplication : Application(), SingletonImageLoader.Factory {
             container.repository.ensureSeeded()
             val p = container.preferences.current()
             WalletAndAlertSyncWorker.schedule(this@StaterisApplication, p.syncInterval, p.syncWifiOnly)
+            AutoBackupWorker.schedule(this@StaterisApplication, p.autoBackupFrequency, p.autoBackupFolderUri)
             runCatching { container.repository.refreshMarketCatalog(force = false) }
         }
     }

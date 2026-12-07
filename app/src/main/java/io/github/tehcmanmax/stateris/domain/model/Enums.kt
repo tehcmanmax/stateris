@@ -249,6 +249,14 @@ enum class AlertCondition(val label: String) {
 }
 
 @Serializable
+/** How often the full JSON backup is written to the user's backup folder. */
+enum class BackupFrequency(val label: String, val days: Long) {
+    OFF("Off", 0L),
+    DAILY("Daily", 1L),
+    WEEKLY("Weekly", 7L),
+    MONTHLY("Monthly", 30L)
+}
+
 enum class SyncInterval(val label: String, val minutes: Long) {
     MANUAL("Manual only", 0L),
     MIN_15("Every 15 min", 15L),

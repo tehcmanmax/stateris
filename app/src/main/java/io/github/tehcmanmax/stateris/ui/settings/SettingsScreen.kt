@@ -270,6 +270,16 @@ fun SettingsScreen(
             }
         }
 
+        // Scheduled backups
+        item(key = "auto_backup") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader("Automatic Backups", "Full JSON backup saved to a folder you choose")
+                StaterisCard(contentPadding = PaddingValues(0.dp)) {
+                    AutoBackupSettings(repo = repo, prefs = prefs)
+                }
+            }
+        }
+
         // Data management
         item(key = "data") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

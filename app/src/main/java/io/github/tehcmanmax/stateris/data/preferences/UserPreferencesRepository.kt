@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.tehcmanmax.stateris.domain.model.AccentPalette
 import io.github.tehcmanmax.stateris.domain.model.AppThemeMode
+import io.github.tehcmanmax.stateris.domain.model.BackupFrequency
 import io.github.tehcmanmax.stateris.domain.model.CostBasisMethod
 import io.github.tehcmanmax.stateris.domain.model.DarkStyle
 import io.github.tehcmanmax.stateris.domain.model.DisplayCurrency
@@ -41,7 +43,14 @@ data class UserPreferences(
     val etherscanApiKey: String = "",
     val customSolanaRpcUrl: String = "",
     val customProxyBaseUrl: String = "",
-    val hasCompletedOnboarding: Boolean = false
+    val hasCompletedOnboarding: Boolean = false,
+    val autoBackupFrequency: BackupFrequency = BackupFrequency.OFF,
+    /** Persisted SAF tree URI of the folder automatic backups are written to. */
+    val autoBackupFolderUri: String = "",
+    val autoBackupKeepCount: Int = 10,
+    val lastAutoBackupMillis: Long = 0L,
+    /** Null after a successful backup, otherwise the last error. */
+    val lastAutoBackupError: String? = null
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -67,6 +76,11 @@ class UserPreferencesRepository(private val context: Context) {
         val CUSTOM_SOLANA_RPC = stringPreferencesKey("custom_solana_rpc")
         val CUSTOM_PROXY_URL = stringPreferencesKey("custom_proxy_url")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val AUTO_BACKUP_FREQUENCY = stringPreferencesKey("auto_backup_frequency")
+        val AUTO_BACKUP_FOLDER = stringPreferencesKey("auto_backup_folder")
+        val AUTO_BACKUP_KEEP = intPreferencesKey("auto_backup_keep")
+        val LAST_AUTO_BACKUP = longPreferencesKey("last_auto_backup")
+        val LAST_AUTO_BACKUP_ERROR = stringPreferencesKey("last_auto_backup_error")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { p ->
@@ -101,7 +115,14 @@ class UserPreferencesRepository(private val context: Context) {
             etherscanApiKey = p[Keys.ETHERSCAN_API_KEY] ?: "",
             customSolanaRpcUrl = p[Keys.CUSTOM_SOLANA_RPC] ?: "",
             customProxyBaseUrl = p[Keys.CUSTOM_PROXY_URL] ?: "",
-            hasCompletedOnboarding = p[Keys.ONBOARDING_DONE] ?: false
+            hasCompletedOnboarding = p[Keys.ONBOARDING_DONE] ?: false,
+            autoBackupFrequency = p[Keys.AUTO_BACKUP_FREQUENCY]?.let { name ->
+                BackupFrequency.entries.firstOrNull { it.name == name }
+            } ?: BackupFrequency.OFF,
+            autoBackupFolderUri = p[Keys.AUTO_BACKUP_FOLDER] ?: "",
+            autoBackupKeepCount = p[Keys.AUTO_BACKUP_KEEP] ?: 10,
+            lastAutoBackupMillis = p[Keys.LAST_AUTO_BACKUP] ?: 0L,
+            lastAutoBackupError = p[Keys.LAST_AUTO_BACKUP_ERROR]
         )
     }
 
@@ -131,6 +152,17 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setCustomSolanaRpcUrl(v: String) = edit { it[Keys.CUSTOM_SOLANA_RPC] = v.trim() }
     suspend fun setCustomProxyBaseUrl(v: String) = edit { it[Keys.CUSTOM_PROXY_URL] = v.trim().trimEnd('/') }
     suspend fun setOnboardingComplete(v: Boolean) = edit { it[Keys.ONBOARDING_DONE] = v }
+    suspend fun setAutoBackupFrequency(f: BackupFrequency) = edit { it[Keys.AUTO_BACKUP_FREQUENCY] = f.name }
+    suspend fun setAutoBackupFolder(uri: String) = edit { it[Keys.AUTO_BACKUP_FOLDER] = uri }
+    suspend fun setAutoBackupKeepCount(n: Int) = edit { it[Keys.AUTO_BACKUP_KEEP] = n.coerceIn(1, 100) }
+    suspend fun recordAutoBackup(atMillis: Long, error: String?) = edit {
+        if (error == null) {
+            it[Keys.LAST_AUTO_BACKUP] = atMillis
+            it.remove(Keys.LAST_AUTO_BACKUP_ERROR)
+        } else {
+            it[Keys.LAST_AUTO_BACKUP_ERROR] = error
+        }
+    }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.dataStore.edit(block)
