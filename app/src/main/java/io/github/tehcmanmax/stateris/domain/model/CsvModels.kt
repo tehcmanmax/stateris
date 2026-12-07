@@ -1,0 +1,126 @@
+package io.github.tehcmanmax.stateris.domain.model
+
+import kotlinx.serialization.Serializable
+
+data class ParsedCsvRow(
+    val lineNumber: Int,
+    val timestampMillis: Long,
+    val way: TransactionWay,
+    val baseAmount: String,
+    val baseSymbol: String,
+    val baseName: String,
+    val baseType: AssetType,
+    val quoteAmount: String?,
+    val quoteCurrency: String?,
+    val exchange: String?,
+    val sentFrom: String?,
+    val sentTo: String?,
+    val feeAmount: String?,
+    val feeCurrency: String?,
+    val broker: String?,
+    val notes: String?,
+    val syncBaseHolding: Boolean,
+    val dedupKey: String,
+    val isDuplicate: Boolean = false
+)
+
+data class CsvImportWarning(
+    val lineNumber: Int,
+    val message: String,
+    val rawLine: String
+)
+
+data class CsvImportPreview(
+    val fileName: String,
+    val detectedFormat: String,
+    val skippedHeaderLines: Int,
+    val rows: List<ParsedCsvRow>,
+    val warnings: List<CsvImportWarning>,
+    val duplicateCount: Int,
+    val uniqueAssets: List<String>
+) {
+    val importableCount: Int get() = rows.count { !it.isDuplicate }
+}
+
+@Serializable
+data class BackupPayload(
+    val schemaVersion: Int = 1,
+    val exportedAtIso: String,
+    val appVersion: String,
+    val portfolios: List<BackupPortfolio> = emptyList(),
+    val assets: List<BackupAsset> = emptyList(),
+    val transactions: List<BackupTransaction> = emptyList(),
+    val wallets: List<BackupWallet> = emptyList(),
+    val alerts: List<BackupAlert> = emptyList()
+)
+
+@Serializable
+data class BackupPortfolio(
+    val id: Long,
+    val name: String,
+    val colorHex: Long,
+    val iconName: String,
+    val isDefault: Boolean,
+    val createdAt: Long
+)
+
+@Serializable
+data class BackupAsset(
+    val id: String,
+    val symbol: String,
+    val name: String,
+    val type: String,
+    val coinGeckoId: String? = null,
+    val binanceSymbol: String? = null,
+    val yahooSymbol: String? = null,
+    val contractAddress: String? = null,
+    val blockchain: String? = null,
+    val imageUrl: String? = null,
+    val currentPriceUsd: Double = 0.0,
+    val isWatchlisted: Boolean = false,
+    val isCustom: Boolean = false,
+    val accentColor: Long = 0xFF3B82F6L
+)
+
+@Serializable
+data class BackupTransaction(
+    val portfolioId: Long,
+    val assetId: String,
+    val way: String,
+    val baseAmount: String,
+    val quoteAmount: String? = null,
+    val quoteCurrency: String? = null,
+    val unitPriceUsd: String? = null,
+    val feeAmount: String? = null,
+    val feeCurrency: String? = null,
+    val feeUsd: String? = null,
+    val exchange: String? = null,
+    val sentFrom: String? = null,
+    val sentTo: String? = null,
+    val broker: String? = null,
+    val notes: String? = null,
+    val syncHolding: Boolean = false,
+    val timestampMillis: Long,
+    val walletId: Long? = null,
+    val externalTxId: String? = null,
+    val isAutoDetected: Boolean = false
+)
+
+@Serializable
+data class BackupWallet(
+    val portfolioId: Long,
+    val label: String,
+    val blockchain: String,
+    val address: String,
+    val autoSyncEnabled: Boolean = true,
+    val notifyOnInflow: Boolean = true
+)
+
+@Serializable
+data class BackupAlert(
+    val assetId: String,
+    val condition: String,
+    val targetValue: Double,
+    val enabled: Boolean = true,
+    val repeating: Boolean = false
+)

@@ -1,0 +1,991 @@
+package io.github.tehcmanmax.stateris.data.repository
+
+import io.github.tehcmanmax.stateris.BuildConfig
+import io.github.tehcmanmax.stateris.data.local.AssetEntity
+import io.github.tehcmanmax.stateris.data.local.PortfolioEntity
+import io.github.tehcmanmax.stateris.data.local.PortfolioSnapshotEntity
+import io.github.tehcmanmax.stateris.data.local.PriceAlertEntity
+import io.github.tehcmanmax.stateris.data.local.PriceHistoryCacheEntity
+import io.github.tehcmanmax.stateris.data.local.StaterisDatabase
+import io.github.tehcmanmax.stateris.data.local.TrackedWalletEntity
+import io.github.tehcmanmax.stateris.data.local.TransactionEntity
+import io.github.tehcmanmax.stateris.data.local.WalletTokenStateEntity
+import io.github.tehcmanmax.stateris.data.preferences.UserPreferencesRepository
+import io.github.tehcmanmax.stateris.data.remote.MarketDataService
+import io.github.tehcmanmax.stateris.data.remote.WalletSyncService
+import io.github.tehcmanmax.stateris.domain.csv.DeltaCsvExporter
+import io.github.tehcmanmax.stateris.domain.csv.DeltaCsvParser
+import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
+import io.github.tehcmanmax.stateris.domain.engine.PortfolioCalculator
+import io.github.tehcmanmax.stateris.domain.model.AlertCondition
+import io.github.tehcmanmax.stateris.domain.model.AssetType
+import io.github.tehcmanmax.stateris.domain.model.BackupAlert
+import io.github.tehcmanmax.stateris.domain.model.BackupAsset
+import io.github.tehcmanmax.stateris.domain.model.BackupPayload
+import io.github.tehcmanmax.stateris.domain.model.BackupPortfolio
+import io.github.tehcmanmax.stateris.domain.model.BackupTransaction
+import io.github.tehcmanmax.stateris.domain.model.BackupWallet
+import io.github.tehcmanmax.stateris.domain.model.Blockchain
+import io.github.tehcmanmax.stateris.domain.model.ChartPoint
+import io.github.tehcmanmax.stateris.domain.model.CsvImportPreview
+import io.github.tehcmanmax.stateris.domain.model.MarketDataHealth
+import io.github.tehcmanmax.stateris.domain.model.ParsedCsvRow
+import io.github.tehcmanmax.stateris.domain.model.TimeRange
+import io.github.tehcmanmax.stateris.domain.model.TransactionWay
+import io.github.tehcmanmax.stateris.domain.model.WalletSyncResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.math.BigDecimal
+import java.time.Instant
+
+data class TriggeredAlertEvent(
+    val alertId: Long,
+    val symbol: String,
+    val assetName: String,
+    val condition: AlertCondition,
+    val targetValue: Double,
+    val currentPriceUsd: Double,
+    val change24hPct: Double
+)
+
+data class InflowNotificationEvent(
+    val walletLabel: String,
+    val chain: Blockchain,
+    val symbol: String,
+    val amount: BigDecimal,
+    val valueUsd: Double
+)
+
+class StaterisRepository(
+    private val db: StaterisDatabase,
+    val prefs: UserPreferencesRepository,
+    private val marketService: MarketDataService,
+    private val walletService: WalletSyncService
+) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = true
+        encodeDefaults = true
+    }
+
+    private val refreshMutex = Mutex()
+
+    private val _marketHealth = MutableStateFlow(MarketDataHealth())
+    val marketHealth: StateFlow<MarketDataHealth> = _marketHealth.asStateFlow()
+
+    private val _isRefreshingPrices = MutableStateFlow(false)
+    val isRefreshingPrices: StateFlow<Boolean> = _isRefreshingPrices.asStateFlow()
+
+    private val _syncingWalletIds = MutableStateFlow<Set<Long>>(emptySet())
+    val syncingWalletIds: StateFlow<Set<Long>> = _syncingWalletIds.asStateFlow()
+
+    val portfolios: Flow<List<PortfolioEntity>> = db.portfolioDao().observeAll()
+    val assets: Flow<List<AssetEntity>> = db.assetDao().observeAll()
+    val watchlist: Flow<List<AssetEntity>> = db.assetDao().observeWatchlist()
+    val transactions: Flow<List<TransactionEntity>> = db.transactionDao().observeAll()
+    val wallets: Flow<List<TrackedWalletEntity>> = db.trackedWalletDao().observeAll()
+    val alerts: Flow<List<PriceAlertEntity>> = db.priceAlertDao().observeAll()
+
+    fun observeAsset(assetId: String): Flow<AssetEntity?> = db.assetDao().observeById(assetId)
+    fun observeTransactionsByAsset(assetId: String): Flow<List<TransactionEntity>> =
+        db.transactionDao().observeByAsset(assetId)
+    fun observeTransactionsByWallet(walletId: Long): Flow<List<TransactionEntity>> =
+        db.transactionDao().observeByWallet(walletId)
+    fun observeAlertsByAsset(assetId: String): Flow<List<PriceAlertEntity>> =
+        db.priceAlertDao().observeByAsset(assetId)
+    fun observeSnapshots(portfolioId: Long, sinceMillis: Long): Flow<List<PortfolioSnapshotEntity>> =
+        db.portfolioSnapshotDao().observeSince(portfolioId, sinceMillis)
+
+    suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
+        if (db.portfolioDao().count() == 0) {
+            db.portfolioDao().insert(
+                PortfolioEntity(
+                    name = "Main Portfolio",
+                    colorHex = 0xFF3B82F6L,
+                    iconName = "vault",
+                    isDefault = true
+                )
+            )
+        }
+        if (db.assetDao().count() < SeedAssets.initialCatalog.size) {
+            db.assetDao().insertIgnore(SeedAssets.initialCatalog)
+        }
+        updateBtcEthHealthFromDb()
+    }
+
+    suspend fun createPortfolio(name: String, colorHex: Long = 0xFF3B82F6L): Long =
+        withContext(Dispatchers.IO) {
+            db.portfolioDao().insert(
+                PortfolioEntity(name = name.trim(), colorHex = colorHex, isDefault = false)
+            )
+        }
+
+    suspend fun renamePortfolio(portfolio: PortfolioEntity, newName: String) =
+        withContext(Dispatchers.IO) {
+            db.portfolioDao().update(portfolio.copy(name = newName.trim()))
+        }
+
+    suspend fun deletePortfolio(portfolio: PortfolioEntity) = withContext(Dispatchers.IO) {
+        if (db.portfolioDao().count() <= 1) return@withContext
+        db.portfolioDao().delete(portfolio)
+        if (prefs.current().selectedPortfolioId == portfolio.id) {
+            prefs.setSelectedPortfolio(0L)
+        }
+    }
+
+    suspend fun getDefaultPortfolioId(): Long = withContext(Dispatchers.IO) {
+        ensureSeeded()
+        db.portfolioDao().getAll().first().id
+    }
+
+    suspend fun toggleWatchlist(assetId: String) = withContext(Dispatchers.IO) {
+        val asset = db.assetDao().getById(assetId) ?: return@withContext
+        db.assetDao().setWatchlisted(assetId, !asset.isWatchlisted)
+    }
+
+    suspend fun ensureAssetExists(asset: AssetEntity) = withContext(Dispatchers.IO) {
+        db.assetDao().insertIgnore(asset)
+    }
+
+    suspend fun createCustomAsset(
+        symbol: String,
+        name: String,
+        type: AssetType,
+        priceUsd: Double,
+        contractAddress: String? = null,
+        blockchain: Blockchain? = null
+    ): AssetEntity = withContext(Dispatchers.IO) {
+        val cleanSym = symbol.trim().uppercase()
+        val id = if (!contractAddress.isNullOrBlank() && blockchain != null) {
+            "token:${blockchain.llamaSlug}:${contractAddress.trim().lowercase()}"
+        } else {
+            "custom:${cleanSym.lowercase()}:${System.currentTimeMillis()}"
+        }
+        val entity = AssetEntity(
+            id = id,
+            symbol = cleanSym,
+            name = name.trim().ifEmpty { cleanSym },
+            type = type,
+            contractAddress = contractAddress?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+            blockchain = blockchain,
+            currentPriceUsd = priceUsd.coerceAtLeast(0.0),
+            isCustom = contractAddress.isNullOrBlank(),
+            accentColor = blockchain?.accentHex ?: SeedAssets.deterministicColor(cleanSym),
+            lastUpdatedMillis = System.currentTimeMillis()
+        )
+        db.assetDao().upsert(entity)
+        entity
+    }
+
+    suspend fun updateCustomAssetPrice(assetId: String, newPriceUsd: Double) = withContext(Dispatchers.IO) {
+        db.assetDao().updateMarketQuote(id = assetId, priceUsd = newPriceUsd.coerceAtLeast(0.0), change24hPct = null)
+    }
+
+    suspend fun saveTransaction(tx: TransactionEntity, isEdit: Boolean = false): Long =
+        withContext(Dispatchers.IO) {
+            val id = if (isEdit && tx.id > 0L) {
+                db.transactionDao().update(tx)
+                tx.id
+            } else {
+                val inserted = db.transactionDao().insertIgnore(tx)
+                if (inserted > 0L && tx.syncHolding && !tx.quoteAmount.isNullOrBlank() && !tx.quoteCurrency.isNullOrBlank()) {
+                    applyQuoteHoldingSync(tx)
+                }
+                inserted
+            }
+            recordCurrentPortfolioSnapshots()
+            id
+        }
+
+    suspend fun getTransactionById(id: Long): TransactionEntity? = withContext(Dispatchers.IO) {
+        db.transactionDao().getById(id)
+    }
+
+    suspend fun deleteTransaction(id: Long) = withContext(Dispatchers.IO) {
+        db.transactionDao().deleteById(id)
+        recordCurrentPortfolioSnapshots()
+    }
+
+    private suspend fun applyQuoteHoldingSync(tx: TransactionEntity) {
+        val quoteSym = tx.quoteCurrency?.uppercase() ?: return
+        val quoteAmt = NumberFormatter.safeBigDecimal(tx.quoteAmount).abs()
+        if (quoteAmt <= BigDecimal.ZERO) return
+        val quoteAsset = resolveOrCreateAsset(quoteSym, quoteSym, inferAssetType(quoteSym))
+        val counterWay = when (tx.way) {
+            TransactionWay.BUY -> TransactionWay.WITHDRAW
+            TransactionWay.SELL, TransactionWay.DIVIDEND -> TransactionWay.DEPOSIT
+            else -> return
+        }
+        val counterTx = TransactionEntity(
+            portfolioId = tx.portfolioId,
+            assetId = quoteAsset.id,
+            way = counterWay,
+            baseAmount = quoteAmt.stripTrailingZeros().toPlainString(),
+            quoteCurrency = quoteSym,
+            exchange = tx.exchange,
+            broker = tx.broker,
+            notes = "Synced holding from ${tx.way.label} ${tx.assetId}",
+            timestampMillis = tx.timestampMillis,
+            syncHolding = false
+        )
+        db.transactionDao().insertIgnore(counterTx)
+    }
+
+    // -------------------------------------------------------------------------
+    // Market Data Refresh & History
+    // -------------------------------------------------------------------------
+    suspend fun refreshMarketCatalog(force: Boolean = false) = withContext(Dispatchers.IO) {
+        val last = _marketHealth.value.lastPriceRefreshMillis
+        if (!force && System.currentTimeMillis() - last < 45_000L) return@withContext
+
+        refreshMutex.withLock {
+            _isRefreshingPrices.value = true
+            try {
+                val currentPrefs = prefs.current()
+                val fx = marketService.fetchFxRates()
+                _marketHealth.update { it.copy(fxRatesFromUsd = fx.ratesFromUsd, lastFxSource = fx.sourceLabel) }
+
+                // 1. Refresh top market catalog (CoinGecko -> GitHub Pages CDN -> CoinPaprika)
+                val catalogBatch = marketService.fetchTopCryptoMarkets(currentPrefs, limit = 100)
+                if (catalogBatch.discoveredAssets.isNotEmpty()) {
+                    val existing = db.assetDao().getAll().associateBy { it.id }
+                    val merged = catalogBatch.discoveredAssets.map { fresh ->
+                        val prev = existing[fresh.id]
+                        if (prev != null) {
+                            fresh.copy(
+                                isWatchlisted = prev.isWatchlisted,
+                                binanceSymbol = prev.binanceSymbol ?: fresh.binanceSymbol,
+                                coinPaprikaId = prev.coinPaprikaId ?: fresh.coinPaprikaId,
+                                sparkline7d = fresh.sparkline7d.ifEmpty { prev.sparkline7d }
+                            )
+                        } else fresh
+                    }
+                    db.assetDao().upsertAll(merged)
+                }
+
+                // 2. Refresh active holdings & watchlisted assets using high-quota Binance + DefiLlama + Yahoo
+                val activeAssets = (db.assetDao().getActiveAndWatched() + db.assetDao().getAll().filter { it.type != AssetType.CRYPTO })
+                    .distinctBy { it.id }
+                val (liveQuotes, liveSource) = marketService.refreshAssetQuotes(activeAssets, fx.ratesFromUsd)
+                val now = System.currentTimeMillis()
+                for ((id, q) in liveQuotes) {
+                    db.assetDao().updateMarketQuote(
+                        id = id,
+                        priceUsd = q.priceUsd,
+                        change24hPct = q.change24hPct,
+                        high24hUsd = q.high24hUsd,
+                        low24hUsd = q.low24hUsd,
+                        volume24hUsd = q.volume24hUsd,
+                        marketCapUsd = q.marketCapUsd,
+                        rank = q.rank,
+                        supply = q.supply,
+                        imageUrl = q.imageUrl,
+                        updatedAt = now
+                    )
+                    if (q.sparkline7d.isNotEmpty()) {
+                        db.assetDao().updateSparkline(id, q.sparkline7d)
+                    }
+                }
+
+                val combinedSource = listOf(catalogBatch.sourceLabel, liveSource)
+                    .filter { it.isNotBlank() && it != "Offline cache" && it != "Cached" }
+                    .distinct()
+                    .joinToString(" · ")
+                    .ifEmpty { "Cached" }
+
+                updateBtcEthHealthFromDb(now, combinedSource)
+                recordCurrentPortfolioSnapshots()
+            } finally {
+                _isRefreshingPrices.value = false
+            }
+        }
+    }
+
+    suspend fun getAssetPriceHistory(asset: AssetEntity, range: TimeRange, force: Boolean = false): List<ChartPoint> =
+        withContext(Dispatchers.IO) {
+            val ttl = when (range) {
+                TimeRange.H1, TimeRange.D1 -> 3L * 60_000L
+                TimeRange.W1, TimeRange.M1 -> 20L * 60_000L
+                else -> 2L * 3_600_000L
+            }
+            val cached = db.priceHistoryCacheDao().get(asset.id, range.name)
+            val now = System.currentTimeMillis()
+            if (!force && cached != null && now - cached.fetchedAtMillis < ttl) {
+                val parsed = decodeChartPoints(cached.pointsJson)
+                if (parsed.size >= 2) return@withContext parsed
+            }
+            val live = marketService.fetchPriceHistory(asset, range, prefs.current())
+            if (live.size >= 2) {
+                db.priceHistoryCacheDao().upsert(
+                    PriceHistoryCacheEntity(asset.id, range.name, encodeChartPoints(live), now)
+                )
+                return@withContext live
+            }
+            cached?.let { decodeChartPoints(it.pointsJson) } ?: emptyList()
+        }
+
+    suspend fun searchAssets(query: String, includeRemote: Boolean = true): List<AssetEntity> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isEmpty()) return@withContext db.assetDao().getAll().take(60)
+            val local = db.assetDao().searchLocal(q)
+            if (!includeRemote || q.length < 2) return@withContext local
+            val remote = runCatching { marketService.searchRemoteAssets(q, prefs.current()) }.getOrDefault(emptyList())
+            val seen = local.map { it.id }.toMutableSet()
+            val extra = remote.filter { seen.add(it.id) }
+            if (extra.isNotEmpty()) {
+                db.assetDao().insertIgnore(extra)
+            }
+            local + extra
+        }
+
+    // -------------------------------------------------------------------------
+    // Tracked Watch-Only Wallets & Automatic Inflow Detection
+    // -------------------------------------------------------------------------
+    suspend fun addWallet(
+        portfolioId: Long,
+        label: String,
+        blockchain: Blockchain,
+        address: String,
+        autoSync: Boolean = true,
+        notifyOnInflow: Boolean = true
+    ): Long = withContext(Dispatchers.IO) {
+        val entity = TrackedWalletEntity(
+            portfolioId = portfolioId,
+            label = label.trim().ifEmpty { "${blockchain.displayName} Wallet" },
+            blockchain = blockchain,
+            address = address.trim(),
+            autoSyncEnabled = autoSync,
+            notifyOnInflow = notifyOnInflow
+        )
+        db.trackedWalletDao().insert(entity)
+    }
+
+    suspend fun updateWallet(wallet: TrackedWalletEntity) = withContext(Dispatchers.IO) {
+        db.trackedWalletDao().update(wallet)
+    }
+
+    suspend fun deleteWallet(walletId: Long, removeAutoTransactions: Boolean) = withContext(Dispatchers.IO) {
+        if (removeAutoTransactions) {
+            db.transactionDao().deleteAutoDetectedByWallet(walletId)
+        }
+        db.trackedWalletDao().deleteById(walletId)
+        recordCurrentPortfolioSnapshots()
+    }
+
+    suspend fun syncWallet(
+        walletId: Long
+    ): Pair<WalletSyncResult, List<InflowNotificationEvent>> = withContext(Dispatchers.IO) {
+        val wallet = db.trackedWalletDao().getById(walletId)
+            ?: return@withContext WalletSyncResult(
+                walletId, "Unknown", Blockchain.ETHEREUM, 0, 0, 0, BigDecimal.ZERO, "None", "Wallet not found"
+            ) to emptyList()
+
+        _syncingWalletIds.update { it + walletId }
+        val inflowAlerts = mutableListOf<InflowNotificationEvent>()
+        try {
+            val currentPrefs = prefs.current()
+            val prevStates = db.walletTokenStateDao().getByWallet(walletId).associateBy { it.tokenKey }
+            val isFirstSync = wallet.lastSyncedMillis == 0L
+
+            val output = walletService.syncWallet(wallet, prevStates, currentPrefs)
+
+            // Fetch live USD prices for any newly encountered contract tokens via DefiLlama
+            val contracts = (output.transactions.mapNotNull { it.contractAddress } +
+                output.tokenBalances.mapNotNull { it.contractAddress }).distinct()
+            val contractPrices = marketService.fetchContractPricesUsd(wallet.blockchain, contracts)
+
+            val nativeAsset = db.assetDao().getById(wallet.blockchain.nativeAssetId)
+                ?: resolveOrCreateAsset(wallet.blockchain.nativeSymbol, wallet.blockchain.displayName, AssetType.CRYPTO)
+
+            var newInflows = 0
+            var newOutflows = 0
+
+            for (dtx in output.transactions) {
+                val asset = if (dtx.contractAddress == null) {
+                    nativeAsset
+                } else {
+                    resolveOrCreateTokenAsset(
+                        chain = wallet.blockchain,
+                        contract = dtx.contractAddress,
+                        symbol = dtx.symbol,
+                        name = dtx.tokenName,
+                        decimals = dtx.decimals,
+                        imageUrl = dtx.imageUrl,
+                        priceUsdHint = contractPrices[dtx.contractAddress.lowercase()]?.first ?: dtx.unitPriceUsdHint
+                    )
+                }
+
+                val effectivePriceUsd = when {
+                    dtx.unitPriceUsdHint != null && dtx.unitPriceUsdHint > 0.0 -> dtx.unitPriceUsdHint
+                    asset.currentPriceUsd > 0.0 -> asset.currentPriceUsd
+                    else -> 0.0
+                }
+                val estimatedUsd = dtx.amount.toDouble() * effectivePriceUsd
+
+                // Dust filter for tiny spam token inflows when price is known (always allow native coin)
+                if (dtx.contractAddress != null &&
+                    currentPrefs.dustFilterUsd > 0.0 &&
+                    effectivePriceUsd > 0.0 &&
+                    estimatedUsd < currentPrefs.dustFilterUsd
+                ) {
+                    continue
+                }
+
+                val entity = TransactionEntity(
+                    portfolioId = wallet.portfolioId,
+                    assetId = asset.id,
+                    way = dtx.way,
+                    baseAmount = dtx.amount.stripTrailingZeros().toPlainString(),
+                    quoteAmount = if (estimatedUsd > 0.0) "%.2f".format(java.util.Locale.US, estimatedUsd) else null,
+                    quoteCurrency = if (estimatedUsd > 0.0) "USD" else null,
+                    unitPriceUsd = if (effectivePriceUsd > 0.0) BigDecimal.valueOf(effectivePriceUsd).stripTrailingZeros().toPlainString() else null,
+                    feeAmount = dtx.feeAmount?.stripTrailingZeros()?.toPlainString(),
+                    feeCurrency = dtx.feeSymbol,
+                    exchange = wallet.label,
+                    sentFrom = if (dtx.way == TransactionWay.DEPOSIT) dtx.counterparty ?: "ON_CHAIN" else wallet.label,
+                    sentTo = if (dtx.way == TransactionWay.DEPOSIT) wallet.label else dtx.counterparty ?: "OTHER_WALLET",
+                    notes = dtx.notes,
+                    timestampMillis = dtx.timestampMillis,
+                    walletId = wallet.id,
+                    externalTxId = dtx.externalTxId,
+                    txHash = dtx.txHash,
+                    isAutoDetected = true,
+                    isPending = dtx.isPending
+                )
+
+                val insertedId = db.transactionDao().insertIgnore(entity)
+                if (insertedId > 0L) {
+                    if (dtx.way == TransactionWay.DEPOSIT) {
+                        newInflows++
+                        if (!isFirstSync && wallet.notifyOnInflow) {
+                            inflowAlerts.add(
+                                InflowNotificationEvent(
+                                    walletLabel = wallet.label,
+                                    chain = wallet.blockchain,
+                                    symbol = asset.symbol,
+                                    amount = dtx.amount,
+                                    valueUsd = estimatedUsd
+                                )
+                            )
+                        }
+                    } else if (dtx.way == TransactionWay.WITHDRAW) {
+                        newOutflows++
+                    }
+                }
+            }
+
+            // Persist latest token states for RPC delta tracking & wallet value display
+            var estWalletValueUsd = 0.0
+            val newStates = output.tokenBalances.map { tb ->
+                val a = if (tb.contractAddress == null) nativeAsset
+                else resolveOrCreateTokenAsset(
+                    chain = wallet.blockchain,
+                    contract = tb.contractAddress,
+                    symbol = tb.symbol,
+                    name = tb.name,
+                    decimals = tb.decimals,
+                    imageUrl = tb.imageUrl,
+                    priceUsdHint = contractPrices[tb.contractAddress.lowercase()]?.first
+                )
+                estWalletValueUsd += tb.balance.toDouble() * a.currentPriceUsd
+                WalletTokenStateEntity(
+                    walletId = wallet.id,
+                    tokenKey = tb.tokenKey,
+                    assetId = a.id,
+                    symbol = a.symbol,
+                    balance = tb.balance.stripTrailingZeros().toPlainString(),
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+            if (newStates.isNotEmpty()) {
+                db.walletTokenStateDao().upsertAll(newStates)
+            }
+
+            val totalTxCount = db.transactionDao().countByWallet(wallet.id)
+            val statusText = when {
+                newInflows > 0 && newOutflows > 0 -> "+$newInflows in, $newOutflows out synced"
+                newInflows > 0 -> "+$newInflows new inflow${if (newInflows == 1) "" else "s"} added"
+                newOutflows > 0 -> "$newOutflows outflow${if (newOutflows == 1) "" else "s"} synced"
+                else -> "Up to date"
+            }
+
+            db.trackedWalletDao().update(
+                wallet.copy(
+                    lastSyncedMillis = System.currentTimeMillis(),
+                    lastSyncedBlock = maxOf(wallet.lastSyncedBlock, output.latestBlock),
+                    lastNativeBalance = output.nativeBalance.stripTrailingZeros().toPlainString(),
+                    lastEstimatedValueUsd = estWalletValueUsd,
+                    detectedTxCount = totalTxCount,
+                    lastProvider = output.providerUsed,
+                    lastSyncStatus = statusText,
+                    lastError = null
+                )
+            )
+            recordCurrentPortfolioSnapshots()
+
+            WalletSyncResult(
+                walletId = wallet.id,
+                walletLabel = wallet.label,
+                blockchain = wallet.blockchain,
+                newInflows = newInflows,
+                newOutflows = newOutflows,
+                totalSyncedTokens = newStates.size,
+                nativeBalance = output.nativeBalance,
+                providerUsed = output.providerUsed
+            ) to inflowAlerts
+        } catch (e: Throwable) {
+            val msg = e.message?.take(140) ?: "Sync failed"
+            db.trackedWalletDao().update(
+                wallet.copy(
+                    lastSyncStatus = "Sync error",
+                    lastError = msg
+                )
+            )
+            WalletSyncResult(
+                walletId = wallet.id,
+                walletLabel = wallet.label,
+                blockchain = wallet.blockchain,
+                newInflows = 0,
+                newOutflows = 0,
+                totalSyncedTokens = 0,
+                nativeBalance = NumberFormatter.safeBigDecimal(wallet.lastNativeBalance),
+                providerUsed = wallet.lastProvider ?: "None",
+                error = msg
+            ) to emptyList()
+        } finally {
+            _syncingWalletIds.update { it - walletId }
+        }
+    }
+
+    suspend fun syncAllWallets(autoOnly: Boolean = false): Pair<List<WalletSyncResult>, List<InflowNotificationEvent>> =
+        withContext(Dispatchers.IO) {
+            val list = if (autoOnly) db.trackedWalletDao().getAutoSyncEnabled() else db.trackedWalletDao().getAll()
+            val results = mutableListOf<WalletSyncResult>()
+            val alerts = mutableListOf<InflowNotificationEvent>()
+            for (w in list) {
+                val (res, evs) = syncWallet(w.id)
+                results.add(res)
+                alerts.addAll(evs)
+            }
+            results to alerts
+        }
+
+    // -------------------------------------------------------------------------
+    // Price Alerts
+    // -------------------------------------------------------------------------
+    suspend fun addPriceAlert(
+        assetId: String,
+        condition: AlertCondition,
+        targetValue: Double,
+        repeating: Boolean = false
+    ): Long = withContext(Dispatchers.IO) {
+        db.priceAlertDao().insert(
+            PriceAlertEntity(assetId = assetId, condition = condition, targetValue = targetValue, repeating = repeating)
+        )
+    }
+
+    suspend fun toggleAlert(alert: PriceAlertEntity) = withContext(Dispatchers.IO) {
+        db.priceAlertDao().update(alert.copy(enabled = !alert.enabled))
+    }
+
+    suspend fun deleteAlert(id: Long) = withContext(Dispatchers.IO) {
+        db.priceAlertDao().deleteById(id)
+    }
+
+    suspend fun evaluatePriceAlerts(): List<TriggeredAlertEvent> = withContext(Dispatchers.IO) {
+        val enabled = db.priceAlertDao().getEnabled()
+        if (enabled.isEmpty()) return@withContext emptyList()
+        val assetsById = db.assetDao().getAll().associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val triggered = mutableListOf<TriggeredAlertEvent>()
+
+        for (alert in enabled) {
+            val asset = assetsById[alert.assetId] ?: continue
+            if (asset.currentPriceUsd <= 0.0) continue
+            // Cooldown of 4 hours for repeating alerts
+            if (alert.repeating && now - alert.lastTriggeredMillis < 4L * 3_600_000L) continue
+            val hit = when (alert.condition) {
+                AlertCondition.ABOVE -> asset.currentPriceUsd >= alert.targetValue
+                AlertCondition.BELOW -> asset.currentPriceUsd <= alert.targetValue
+                AlertCondition.CHANGE_24H_UP -> asset.change24hPct >= alert.targetValue
+                AlertCondition.CHANGE_24H_DOWN -> asset.change24hPct <= -kotlin.math.abs(alert.targetValue)
+            }
+            if (hit) {
+                triggered.add(
+                    TriggeredAlertEvent(
+                        alertId = alert.id,
+                        symbol = asset.symbol,
+                        assetName = asset.name,
+                        condition = alert.condition,
+                        targetValue = alert.targetValue,
+                        currentPriceUsd = asset.currentPriceUsd,
+                        change24hPct = asset.change24hPct
+                    )
+                )
+                db.priceAlertDao().update(
+                    alert.copy(
+                        enabled = alert.repeating,
+                        lastTriggeredMillis = now
+                    )
+                )
+            }
+        }
+        triggered
+    }
+
+    // -------------------------------------------------------------------------
+    // Delta CSV Import / Export & Full JSON Backup / Restore
+    // -------------------------------------------------------------------------
+    suspend fun previewCsvImport(content: String, fileName: String): CsvImportPreview =
+        withContext(Dispatchers.IO) {
+            val existingIds = db.transactionDao().getAllExternalIds().toSet()
+            DeltaCsvParser.parse(content, fileName, existingIds)
+        }
+
+    suspend fun commitCsvImport(
+        rows: List<ParsedCsvRow>,
+        portfolioId: Long,
+        skipDuplicates: Boolean,
+        respectSyncHolding: Boolean
+    ): Int = withContext(Dispatchers.IO) {
+        var inserted = 0
+        for (row in rows) {
+            if (skipDuplicates && row.isDuplicate) continue
+            val asset = resolveOrCreateAsset(row.baseSymbol, row.baseName, row.baseType)
+            val externalId = if (skipDuplicates) row.dedupKey else null
+            val tx = TransactionEntity(
+                portfolioId = portfolioId,
+                assetId = asset.id,
+                way = row.way,
+                baseAmount = row.baseAmount,
+                quoteAmount = row.quoteAmount,
+                quoteCurrency = row.quoteCurrency,
+                feeAmount = row.feeAmount,
+                feeCurrency = row.feeCurrency,
+                exchange = row.exchange,
+                sentFrom = row.sentFrom,
+                sentTo = row.sentTo,
+                broker = row.broker,
+                notes = row.notes,
+                syncHolding = respectSyncHolding && row.syncBaseHolding,
+                timestampMillis = row.timestampMillis,
+                externalTxId = externalId
+            )
+            val id = db.transactionDao().insertIgnore(tx)
+            if (id > 0L) {
+                inserted++
+                if (respectSyncHolding && row.syncBaseHolding) {
+                    applyQuoteHoldingSync(tx)
+                }
+            }
+        }
+        recordCurrentPortfolioSnapshots()
+        inserted
+    }
+
+    suspend fun exportDeltaCsv(portfolioId: Long): String = withContext(Dispatchers.IO) {
+        val txs = if (portfolioId == 0L) db.transactionDao().getAllAscending()
+        else db.transactionDao().getByPortfolioAscending(portfolioId)
+        val assetsById = db.assetDao().getAll().associateBy { it.id }
+        DeltaCsvExporter.exportDeltaTransactionsCsv(txs, assetsById)
+    }
+
+    suspend fun exportHoldingsCsv(portfolioId: Long): String = withContext(Dispatchers.IO) {
+        val txs = if (portfolioId == 0L) db.transactionDao().getAllAscending()
+        else db.transactionDao().getByPortfolioAscending(portfolioId)
+        val assetsById = db.assetDao().getAll().associateBy { it.id }
+        val method = prefs.current().costBasisMethod
+        val summary = PortfolioCalculator.computeSummary(txs, assetsById, method, _marketHealth.value.fxRatesFromUsd)
+        DeltaCsvExporter.exportHoldingsSnapshotCsv(summary.holdings)
+    }
+
+    suspend fun exportFullJsonBackup(): String = withContext(Dispatchers.IO) {
+        val payload = BackupPayload(
+            exportedAtIso = Instant.now().toString(),
+            appVersion = BuildConfig.VERSION_NAME,
+            portfolios = db.portfolioDao().getAll().map {
+                BackupPortfolio(it.id, it.name, it.colorHex, it.iconName, it.isDefault, it.createdAt)
+            },
+            assets = db.assetDao().getActiveAndWatched().map {
+                BackupAsset(
+                    id = it.id, symbol = it.symbol, name = it.name, type = it.type.name,
+                    coinGeckoId = it.coinGeckoId, binanceSymbol = it.binanceSymbol, yahooSymbol = it.yahooSymbol,
+                    contractAddress = it.contractAddress, blockchain = it.blockchain?.name, imageUrl = it.imageUrl,
+                    currentPriceUsd = it.currentPriceUsd, isWatchlisted = it.isWatchlisted,
+                    isCustom = it.isCustom, accentColor = it.accentColor
+                )
+            },
+            transactions = db.transactionDao().getAllAscending().map {
+                BackupTransaction(
+                    portfolioId = it.portfolioId, assetId = it.assetId, way = it.way.name,
+                    baseAmount = it.baseAmount, quoteAmount = it.quoteAmount, quoteCurrency = it.quoteCurrency,
+                    unitPriceUsd = it.unitPriceUsd, feeAmount = it.feeAmount, feeCurrency = it.feeCurrency,
+                    feeUsd = it.feeUsd, exchange = it.exchange, sentFrom = it.sentFrom, sentTo = it.sentTo,
+                    broker = it.broker, notes = it.notes, syncHolding = it.syncHolding,
+                    timestampMillis = it.timestampMillis, walletId = it.walletId,
+                    externalTxId = it.externalTxId, isAutoDetected = it.isAutoDetected
+                )
+            },
+            wallets = db.trackedWalletDao().getAll().map {
+                BackupWallet(it.portfolioId, it.label, it.blockchain.name, it.address, it.autoSyncEnabled, it.notifyOnInflow)
+            },
+            alerts = db.priceAlertDao().getAll().map {
+                BackupAlert(it.assetId, it.condition.name, it.targetValue, it.enabled, it.repeating)
+            }
+        )
+        json.encodeToString(BackupPayload.serializer(), payload)
+    }
+
+    suspend fun importFullJsonBackup(rawJson: String): Int = withContext(Dispatchers.IO) {
+        val payload = json.decodeFromString(BackupPayload.serializer(), rawJson)
+        val portfolioIdMap = mutableMapOf<Long, Long>()
+        val existingPortfolios = db.portfolioDao().getAll()
+
+        for (bp in payload.portfolios) {
+            val match = existingPortfolios.firstOrNull { it.name.equals(bp.name, ignoreCase = true) }
+            val mappedId = match?.id ?: db.portfolioDao().insert(
+                PortfolioEntity(name = bp.name, colorHex = bp.colorHex, iconName = bp.iconName, isDefault = bp.isDefault)
+            )
+            portfolioIdMap[bp.id] = mappedId
+        }
+        val fallbackPortfolioId = getDefaultPortfolioId()
+
+        for (ba in payload.assets) {
+            val entity = AssetEntity(
+                id = ba.id, symbol = ba.symbol, name = ba.name, type = AssetType.parse(ba.type),
+                coinGeckoId = ba.coinGeckoId, binanceSymbol = ba.binanceSymbol, yahooSymbol = ba.yahooSymbol,
+                contractAddress = ba.contractAddress,
+                blockchain = ba.blockchain?.let { n -> Blockchain.entries.firstOrNull { it.name == n } },
+                imageUrl = ba.imageUrl, currentPriceUsd = ba.currentPriceUsd,
+                isWatchlisted = ba.isWatchlisted, isCustom = ba.isCustom, accentColor = ba.accentColor
+            )
+            db.assetDao().insertIgnore(entity)
+            if (ba.isWatchlisted) db.assetDao().setWatchlisted(ba.id, true)
+        }
+
+        for (bw in payload.wallets) {
+            val chain = Blockchain.entries.firstOrNull { it.name == bw.blockchain } ?: continue
+            runCatching {
+                db.trackedWalletDao().insert(
+                    TrackedWalletEntity(
+                        portfolioId = portfolioIdMap[bw.portfolioId] ?: fallbackPortfolioId,
+                        label = bw.label, blockchain = chain, address = bw.address,
+                        autoSyncEnabled = bw.autoSyncEnabled, notifyOnInflow = bw.notifyOnInflow
+                    )
+                )
+            }
+        }
+
+        var count = 0
+        for (bt in payload.transactions) {
+            val id = db.transactionDao().insertIgnore(
+                TransactionEntity(
+                    portfolioId = portfolioIdMap[bt.portfolioId] ?: fallbackPortfolioId,
+                    assetId = bt.assetId, way = TransactionWay.parse(bt.way),
+                    baseAmount = bt.baseAmount, quoteAmount = bt.quoteAmount, quoteCurrency = bt.quoteCurrency,
+                    unitPriceUsd = bt.unitPriceUsd, feeAmount = bt.feeAmount, feeCurrency = bt.feeCurrency,
+                    feeUsd = bt.feeUsd, exchange = bt.exchange, sentFrom = bt.sentFrom, sentTo = bt.sentTo,
+                    broker = bt.broker, notes = bt.notes, syncHolding = bt.syncHolding,
+                    timestampMillis = bt.timestampMillis, externalTxId = bt.externalTxId,
+                    isAutoDetected = bt.isAutoDetected
+                )
+            )
+            if (id > 0L) count++
+        }
+
+        for (al in payload.alerts) {
+            val cond = AlertCondition.entries.firstOrNull { it.name == al.condition } ?: AlertCondition.ABOVE
+            db.priceAlertDao().insert(
+                PriceAlertEntity(assetId = al.assetId, condition = cond, targetValue = al.targetValue, enabled = al.enabled, repeating = al.repeating)
+            )
+        }
+        recordCurrentPortfolioSnapshots()
+        count
+    }
+
+    // -------------------------------------------------------------------------
+    // Demo Portfolio & Wipe Data
+    // -------------------------------------------------------------------------
+    suspend fun loadDemoPortfolio() = withContext(Dispatchers.IO) {
+        ensureSeeded()
+        val mainId = getDefaultPortfolioId()
+        val stocksId = db.portfolioDao().getAll().firstOrNull { it.name == "Equities & ETFs" }?.id
+            ?: db.portfolioDao().insert(PortfolioEntity(name = "Equities & ETFs", colorHex = 0xFF10B981L, iconName = "chart"))
+
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        val demoTxs = listOf(
+            TransactionEntity(portfolioId = mainId, assetId = "bitcoin", way = TransactionWay.BUY, baseAmount = "0.42", quoteAmount = "26880.00", quoteCurrency = "USD", feeAmount = "24.50", feeCurrency = "USD", exchange = "Kraken", notes = "Core cold-storage BTC accumulation", timestampMillis = now - 260 * day, externalTxId = "demo:btc:1"),
+            TransactionEntity(portfolioId = mainId, assetId = "bitcoin", way = TransactionWay.BUY, baseAmount = "0.18", quoteAmount = "14940.00", quoteCurrency = "USD", feeAmount = "14.90", feeCurrency = "USD", exchange = "Kraken", notes = "DCA tranche #2", timestampMillis = now - 95 * day, externalTxId = "demo:btc:2"),
+            TransactionEntity(portfolioId = mainId, assetId = "bitcoin", way = TransactionWay.TRANSFER, baseAmount = "0.60", feeAmount = "0.00012", feeCurrency = "BTC", sentFrom = "Kraken", sentTo = "Ledger Cold Vault", notes = "Moved to hardware wallet", timestampMillis = now - 90 * day, externalTxId = "demo:btc:3"),
+            TransactionEntity(portfolioId = mainId, assetId = "ethereum", way = TransactionWay.BUY, baseAmount = "5.5", quoteAmount = "14575.00", quoteCurrency = "USD", feeAmount = "18.00", feeCurrency = "USD", exchange = "Coinbase", notes = "Long-term ETH stack", timestampMillis = now - 210 * day, externalTxId = "demo:eth:1"),
+            TransactionEntity(portfolioId = mainId, assetId = "ethereum", way = TransactionWay.STAKING, baseAmount = "0.145", quoteAmount = "442.25", quoteCurrency = "USD", exchange = "Lido", sentFrom = "STAKING", sentTo = "MY_WALLET", notes = "Staking yield", timestampMillis = now - 28 * day, externalTxId = "demo:eth:2"),
+            TransactionEntity(portfolioId = mainId, assetId = "solana", way = TransactionWay.BUY, baseAmount = "48", quoteAmount = "6144.00", quoteCurrency = "USD", feeAmount = "6.15", feeCurrency = "USD", exchange = "Binance", notes = "SOL position", timestampMillis = now - 160 * day, externalTxId = "demo:sol:1"),
+            TransactionEntity(portfolioId = mainId, assetId = "solana", way = TransactionWay.SELL, baseAmount = "12", quoteAmount = "2460.00", quoteCurrency = "USD", feeAmount = "2.46", feeCurrency = "USD", exchange = "Binance", notes = "Trimmed profit", timestampMillis = now - 40 * day, externalTxId = "demo:sol:2"),
+            TransactionEntity(portfolioId = mainId, assetId = "chainlink", way = TransactionWay.BUY, baseAmount = "240", quoteAmount = "3480.00", quoteCurrency = "USD", feeAmount = "4.20", feeCurrency = "USD", exchange = "Coinbase", notes = "Oracle infra bet", timestampMillis = now - 130 * day, externalTxId = "demo:link:1"),
+            TransactionEntity(portfolioId = mainId, assetId = "usd-coin", way = TransactionWay.DEPOSIT, baseAmount = "6500", quoteAmount = "6500.00", quoteCurrency = "USD", exchange = "Base Vault", sentFrom = "MY_WALLET", sentTo = "Base Vault", notes = "Dry powder reserve", timestampMillis = now - 20 * day, externalTxId = "demo:usdc:1"),
+            TransactionEntity(portfolioId = mainId, assetId = "arbitrum", way = TransactionWay.AIRDROP, baseAmount = "1250", quoteAmount = "900.00", quoteCurrency = "USD", sentFrom = "AIRDROP", sentTo = "MY_WALLET", notes = "Ecosystem airdrop", timestampMillis = now - 180 * day, externalTxId = "demo:arb:1"),
+            TransactionEntity(portfolioId = stocksId, assetId = "fund:VOO", way = TransactionWay.BUY, baseAmount = "18", quoteAmount = "8820.00", quoteCurrency = "USD", feeAmount = "1.00", feeCurrency = "USD", broker = "Interactive Brokers", notes = "S&P 500 index core", timestampMillis = now - 220 * day, externalTxId = "demo:voo:1"),
+            TransactionEntity(portfolioId = stocksId, assetId = "stock:NVDA", way = TransactionWay.BUY, baseAmount = "35", quoteAmount = "3850.00", quoteCurrency = "USD", feeAmount = "1.00", feeCurrency = "USD", broker = "Interactive Brokers", notes = "AI semiconductor holding", timestampMillis = now - 150 * day, externalTxId = "demo:nvda:1"),
+            TransactionEntity(portfolioId = stocksId, assetId = "fund:VOO", way = TransactionWay.DIVIDEND, baseAmount = "18", quoteAmount = "31.40", quoteCurrency = "USD", broker = "Interactive Brokers", notes = "Quarterly ETF dividend", timestampMillis = now - 14 * day, externalTxId = "demo:voo:div")
+        )
+        db.transactionDao().insertAllIgnore(demoTxs)
+        prefs.setOnboardingComplete(true)
+        recordCurrentPortfolioSnapshots()
+    }
+
+    suspend fun clearAllUserData() = withContext(Dispatchers.IO) {
+        db.priceAlertDao().deleteAll()
+        db.transactionDao().deleteAll()
+        db.trackedWalletDao().deleteAll()
+        db.portfolioSnapshotDao().deleteAll()
+        db.portfolioDao().deleteAll()
+        prefs.setSelectedPortfolio(0L)
+        ensureSeeded()
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal Helpers
+    // -------------------------------------------------------------------------
+    private suspend fun resolveOrCreateAsset(symbol: String, name: String, type: AssetType): AssetEntity {
+        val cleanSym = symbol.trim().uppercase()
+        val matches = db.assetDao().findBySymbol(cleanSym)
+        val exact = matches.firstOrNull { it.type == type && it.name.equals(name, ignoreCase = true) }
+            ?: matches.firstOrNull { it.type == type }
+            ?: matches.firstOrNull()
+        if (exact != null) return exact
+
+        val id = when (type) {
+            AssetType.CRYPTO -> "sym:${cleanSym.lowercase()}"
+            AssetType.FIAT -> "fiat:$cleanSym"
+            else -> "${type.name.lowercase()}:$cleanSym"
+        }
+        val entity = AssetEntity(
+            id = id,
+            symbol = cleanSym,
+            name = name.ifBlank { cleanSym },
+            type = type,
+            yahooSymbol = if (type in setOf(AssetType.STOCK, AssetType.FUND, AssetType.COMMODITY, AssetType.INDEX)) cleanSym else null,
+            currentPriceUsd = if (cleanSym in setOf("USD", "USDT", "USDC", "DAI", "FDUSD", "BUSD", "USDE")) 1.0 else 0.0,
+            accentColor = SeedAssets.deterministicColor(cleanSym)
+        )
+        db.assetDao().insertIgnore(entity)
+        return db.assetDao().getById(id) ?: entity
+    }
+
+    private suspend fun resolveOrCreateTokenAsset(
+        chain: Blockchain,
+        contract: String,
+        symbol: String,
+        name: String,
+        decimals: Int,
+        imageUrl: String?,
+        priceUsdHint: Double?
+    ): AssetEntity {
+        val lowerContract = contract.lowercase()
+        // Check known canonical asset first (so USDC on Base & USDC on Ethereum aggregate nicely as USDC!)
+        val known = SeedAssets.popularEvmTokens[chain]?.firstOrNull { it.contract.equals(lowerContract, true) }
+            ?: SeedAssets.popularSplTokens.entries.firstOrNull { it.key.equals(contract, true) }?.value
+        if (known != null) {
+            db.assetDao().getById(known.assetId)?.let { return it }
+        }
+
+        db.assetDao().findByContract(lowerContract, chain)?.let { existing ->
+            if (priceUsdHint != null && priceUsdHint > 0.0) {
+                db.assetDao().updateMarketQuote(existing.id, priceUsdHint, null, imageUrl = imageUrl)
+                return existing.copy(currentPriceUsd = priceUsdHint, imageUrl = imageUrl ?: existing.imageUrl)
+            }
+            return existing
+        }
+
+        val id = "token:${chain.llamaSlug}:$lowerContract"
+        val entity = AssetEntity(
+            id = id,
+            symbol = symbol.uppercase(),
+            name = name.ifBlank { symbol.uppercase() },
+            type = AssetType.CRYPTO,
+            contractAddress = lowerContract,
+            blockchain = chain,
+            decimals = decimals,
+            imageUrl = imageUrl,
+            currentPriceUsd = priceUsdHint?.coerceAtLeast(0.0) ?: 0.0,
+            accentColor = SeedAssets.deterministicColor(symbol),
+            lastUpdatedMillis = System.currentTimeMillis()
+        )
+        db.assetDao().insertIgnore(entity)
+        return db.assetDao().getById(id) ?: entity
+    }
+
+    private fun inferAssetType(symbol: String): AssetType =
+        if (symbol.uppercase() in setOf("USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "PLN", "SEK", "BRL", "INR")) {
+            AssetType.FIAT
+        } else AssetType.CRYPTO
+
+    private suspend fun updateBtcEthHealthFromDb(refreshedAt: Long? = null, source: String? = null) {
+        val btc = db.assetDao().getById("bitcoin")?.currentPriceUsd ?: 0.0
+        val eth = db.assetDao().getById("ethereum")?.currentPriceUsd ?: 0.0
+        _marketHealth.update {
+            it.copy(
+                btcPriceUsd = btc,
+                ethPriceUsd = eth,
+                lastPriceRefreshMillis = refreshedAt ?: it.lastPriceRefreshMillis,
+                lastPriceSource = source ?: it.lastPriceSource
+            )
+        }
+    }
+
+    private suspend fun recordCurrentPortfolioSnapshots() {
+        val allTxs = db.transactionDao().getAllAscending()
+        if (allTxs.isEmpty()) return
+        val assetsById = db.assetDao().getAll().associateBy { it.id }
+        val method = prefs.current().costBasisMethod
+        val fx = _marketHealth.value.fxRatesFromUsd
+        // Hourly bucket to avoid unbounded row growth
+        val bucket = (System.currentTimeMillis() / 3_600_000L) * 3_600_000L
+
+        val allSummary = PortfolioCalculator.computeSummary(allTxs, assetsById, method, fx)
+        db.portfolioSnapshotDao().upsert(
+            PortfolioSnapshotEntity(0L, bucket, allSummary.totalValueUsd.toDouble(), allSummary.totalCostBasisUsd.toDouble())
+        )
+        for ((pid, pTxs) in allTxs.groupBy { it.portfolioId }) {
+            val s = PortfolioCalculator.computeSummary(pTxs, assetsById, method, fx)
+            db.portfolioSnapshotDao().upsert(
+                PortfolioSnapshotEntity(pid, bucket, s.totalValueUsd.toDouble(), s.totalCostBasisUsd.toDouble())
+            )
+        }
+    }
+
+    private fun encodeChartPoints(points: List<ChartPoint>): String =
+        buildJsonArray {
+            for (p in points) {
+                add(buildJsonArray {
+                    add(kotlinx.serialization.json.JsonPrimitive(p.timestampMillis))
+                    add(kotlinx.serialization.json.JsonPrimitive(p.value))
+                })
+            }
+        }.toString()
+
+    private fun decodeChartPoints(raw: String): List<ChartPoint> =
+        runCatching {
+            json.parseToJsonElement(raw).jsonArray.mapNotNull { el ->
+                val pair = el.jsonArray
+                val ts = pair.getOrNull(0)?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                val v = pair.getOrNull(1)?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
+                ChartPoint(ts, v)
+            }
+        }.getOrDefault(emptyList())
+}

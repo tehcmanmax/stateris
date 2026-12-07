@@ -1,0 +1,7 @@
+name = "stateris-edge-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+CACHE_TTL_SECONDS = "60"
+ALLOWED_ORIGINS = "*"

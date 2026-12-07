@@ -1,0 +1,13 @@
+{
+  "apps": [
+    {
+      "id": "io.github.tehcmanmax.stateris",
+      "url": "https://github.com/tehcmanmax/stateris",
+      "author": "tehcmanmax",
+      "name": "Stateris",
+      "preferredApkIndex": 0,
+      "additionalSettings": "{\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"filterReleaseTitlesByRegEx\":\"\",\"filterReleaseNotesByRegEx\":\"\",\"verifyLatestTag\":false,\"sortMethodChoice\":\"date\",\"useLatestAssetDateAsReleaseDate\":false,\"releaseTitleAsVersion\":false,\"trackOnly\":false,\"versionExtractionRegEx\":\"\",\"matchGroupToUse\":\"\",\"versionDetection\":true,\"apkFilterRegEx\":\"stateris-v.*-universal\\\\.apk$\",\"invertAPKFilter\":false,\"autoApkFilterByArch\":false,\"appName\":\"\",\"exemptFromBackgroundUpdates\":false,\"skipUpdateNotifications\":false,\"about\":\"Open-source Android crypto & multi-asset portfolio tracker with automatic wallet inflow detection and Delta-compatible CSV import/export.\"}"
+    }
+  ],
+  "settings": null
+}

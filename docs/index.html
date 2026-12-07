@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Stateris — Open-Source Crypto &amp; Multi-Asset Portfolio Tracker for Android</title>
+  <meta name="description" content="Free, open-source, unlimited alternative to Delta Investment Tracker for Android. Track crypto, stocks, ETFs, auto-detect on-chain wallet inflows across 14 chains, and import/export Delta CSVs." />
+  <style>
+    :root {
+      --bg: #080a0f;
+      --surface: #10141e;
+      --surface-hi: #171d2b;
+      --border: #232c40;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cobalt: #3b82f6;
+      --cyan: #22d3ee;
+      --green: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #0f203d 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 48px 20px 80px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 56px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 1.25rem; letter-spacing: -0.02em; }
+    .badge {
+      display: inline-block; font-size: 0.75rem; font-weight: 600; color: var(--cyan);
+      background: rgba(34, 211, 238, 0.12); border: 1px solid rgba(34, 211, 238, 0.3);
+      padding: 4px 10px; border-radius: 999px;
+    }
+    h1 {
+      font-size: clamp(2.2rem, 5vw, 3.6rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      margin: 18px 0 18px;
+    }
+    .grad {
+      background: linear-gradient(120deg, #67e8f9, #3b82f6 55%, #818cf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .lead { font-size: 1.12rem; color: var(--muted); max-width: 680px; margin-bottom: 32px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 13px 20px;
+      border-radius: 14px; font-weight: 600; text-decoration: none; font-size: 0.96rem;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); opacity: 0.95; }
+    .btn-primary { background: linear-gradient(135deg, var(--cobalt), #2563eb); color: #fff; }
+    .btn-cyan { background: rgba(34, 211, 238, 0.16); color: #a5f3fc; border: 1px solid rgba(34, 211, 238, 0.4); }
+    .btn-outline { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .subnote { font-size: 0.84rem; color: var(--muted); margin-bottom: 48px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 24px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 22px;
+    }
+    .card h3 { font-size: 1.05rem; margin-bottom: 8px; }
+    .card p { color: var(--muted); font-size: 0.92rem; }
+    .chains { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .chip {
+      font-size: 0.8rem; padding: 5px 11px; border-radius: 999px;
+      background: var(--surface-hi); border: 1px solid var(--border); color: var(--text);
+    }
+    .feed-box {
+      margin-top: 40px; padding: 20px; border-radius: 18px;
+      background: var(--surface); border: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: var(--surface-hi); padding: 3px 7px; border-radius: 6px; font-size: 0.85em;
+    }
+    footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.86rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+    a { color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 108 108" fill="none" aria-hidden="true">
+          <path d="M54 14L82.3 25.7L94 54L82.3 82.3L54 94L25.7 82.3L14 54L25.7 25.7Z" fill="rgba(34,211,238,0.12)" stroke="url(#g1)" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M54 25L74 47L54 55L34 47Z" fill="url(#g2)"/>
+          <path d="M54 83L34 61L54 53L74 61Z" fill="url(#g3)"/>
+          <line x1="31" y1="54" x2="77" y2="54" stroke="#E0F2FE" stroke-width="3.2" stroke-linecap="round"/>
+          <defs>
+            <linearGradient id="g1" x1="14" y1="14" x2="94" y2="94" gradientUnits="userSpaceOnUse"><stop stop-color="#22D3EE"/><stop offset=".55" stop-color="#3B82F6"/><stop offset="1" stop-color="#6366F1"/></linearGradient>
+            <linearGradient id="g2" x1="34" y1="25" x2="74" y2="55" gradientUnits="userSpaceOnUse"><stop stop-color="#67E8F9"/><stop offset="1" stop-color="#3B82F6"/></linearGradient>
+            <linearGradient id="g3" x1="34" y1="53" x2="74" y2="83" gradientUnits="userSpaceOnUse"><stop stop-color="#3B82F6"/><stop offset="1" stop-color="#4F46E5"/></linearGradient>
+          </defs>
+        </svg>
+        <span>Stateris</span>
+      </div>
+      <span class="badge">GPL-3.0 · Android 8.0+</span>
+    </header>
+
+    <main>
+      <span class="badge">Free Forever · Zero Asset Limits · Watch-Only</span>
+      <h1>Track every asset.<br/><span class="grad">Own your financial data.</span></h1>
+      <p class="lead">
+        Stateris is a modern, native Android portfolio tracker built with Jetpack Compose — giving you the full experience of Delta Investment Tracker with <strong>unlimited assets</strong>, <strong>Delta-compatible CSV import/export</strong>, and <strong>automatic on-chain wallet inflow detection</strong> across 14 blockchains.
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fstateris">
+          Install via Obtainium (1-Click)
+        </a>
+        <a class="btn btn-cyan" href="https://github.com/tehcmanmax/stateris/releases/latest">
+          Download Latest APK
+        </a>
+        <a class="btn btn-outline" href="./obtainium.json" download="stateris-obtainium.json">
+          Download Obtainium JSON
+        </a>
+        <a class="btn btn-outline" href="https://github.com/tehcmanmax/stateris">
+          View Source on GitHub
+        </a>
+      </div>
+      <p class="subnote">
+        No accounts. No cloud tracking. No paywalls. Never asks for seed phrases or private keys.
+      </p>
+
+      <section class="grid">
+        <div class="card">
+          <h3>Unlimited Multi-Asset Tracking</h3>
+          <p>Track unlimited cryptocurrencies, stocks, ETFs, funds, indices, commodities, forex, fiat cash, and custom/unlisted contract tokens across unlimited portfolios.</p>
+        </div>
+        <div class="card">
+          <h3>Delta-Compatible CSV</h3>
+          <p>Full import &amp; export matching Delta's CSV schema (<code>Date, Way, Base amount, Base currency (name), Base type…</code>). Auto-skips instruction rows and prevents duplicates.</p>
+        </div>
+        <div class="card">
+          <h3>Auto Wallet Inflow Sync</h3>
+          <p>Watch public addresses across 14 blockchains. Incoming coins &amp; tokens are automatically detected in the background and added to your portfolio with push alerts.</p>
+        </div>
+        <div class="card">
+          <h3>WAC / FIFO / LIFO Accounting</h3>
+          <p>Exact <code>BigDecimal</code> ledger engine computes unrealized &amp; realized P/L, break-even price, staking/dividend yield, and fees with zero floating-point drift.</p>
+        </div>
+        <div class="card">
+          <h3>Free Pro Analytics</h3>
+          <p>Interactive scrubbable equity charts, allocation donut rings (by asset, class, or exchange/wallet), diversification score, stablecoin ratio, and unlimited price alerts.</p>
+        </div>
+        <div class="card">
+          <h3>Massive Free-Quota Scale</h3>
+          <p>Client-distributed public APIs (Binance Data, DefiLlama, CoinGecko, Yahoo Finance, Frankfurter, Mempool, Blockscout, PublicNode) + GitHub Pages Fastly CDN fallback.</p>
+        </div>
+      </section>
+
+      <section class="card" style="margin-top: 24px;">
+        <h3>14 Keyless Supported Blockchains</h3>
+        <p>No API keys required out of the box. Optional Etherscan V2, CoinGecko Demo, Solana RPC &amp; Cloudflare Worker proxy supported in Settings.</p>
+        <div class="chains">
+          <span class="chip">Bitcoin</span>
+          <span class="chip">Ethereum + ERC-20</span>
+          <span class="chip">Solana + SPL</span>
+          <span class="chip">Base</span>
+          <span class="chip">Arbitrum One</span>
+          <span class="chip">Optimism</span>
+          <span class="chip">Polygon PoS</span>
+          <span class="chip">BNB Smart Chain</span>
+          <span class="chip">Avalanche C-Chain</span>
+          <span class="chip">zkSync Era</span>
+          <span class="chip">Litecoin</span>
+          <span class="chip">TRON + TRC-20</span>
+          <span class="chip">XRP Ledger</span>
+          <span class="chip">Dogecoin</span>
+        </div>
+      </section>
+
+      <section class="feed-box">
+        <div>
+          <strong>Live CDN Market Snapshot Feed</strong>
+          <p style="color: var(--muted); font-size: 0.88rem;" id="feed-status">Checking snapshot status…</p>
+        </div>
+        <a class="btn btn-outline" href="./data/market-snapshot.json">Inspect JSON Feed</a>
+      </section>
+    </main>
+
+    <footer>
+      <span>Stateris · Open-Source Android App (GPL-3.0)</span>
+      <span>Built for privacy &amp; self-custody · <a href="https://github.com/tehcmanmax/stateris">tehcmanmax/stateris</a></span>
+    </footer>
+  </div>
+  <script>
+    fetch("./data/market-snapshot.json")
+      .then((r) => r.ok ? r.json() : Promise.reject(r.status))
+      .then((d) => {
+        const el = document.getElementById("feed-status");
+        el.textContent = `${d.count || 0} crypto assets + FX rates · Source: ${d.crypto_source} · Updated: ${new Date(d.generated_at).toLocaleString()}`;
+      })
+      .catch(() => {
+        document.getElementById("feed-status").textContent = "Updated hourly via GitHub Actions on Fastly CDN.";
+      });
+  </script>
+</body>
+</html>

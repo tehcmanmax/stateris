@@ -1,0 +1,8 @@
+Date,Way,Base amount,Base currency (name),Base type,Quote amount,Quote currency (name),Exchange,Sent/Received from,Sent to,Fee amount,Fee currency (name),Broker,Notes,Sync Base Holding
+2026-01-12T09:15:00Z,BUY,0.25,BTC (Bitcoin),CRYPTO,21250.00,USD,Kraken,,,12.50,USD,,Monthly DCA purchase,false
+2026-02-04T16:40:00Z,BUY,2.5,ETH (Ethereum),CRYPTO,7250.00,USD,Coinbase,,,8.00,USD,,Core ETH position,false
+2026-03-18T11:05:00Z,BUY,15,SOL (Solana),CRYPTO,2400.00,USD,Binance,,,2.40,USD,,Solana allocation,false
+2026-04-02T14:30:00Z,DEPOSIT,0.12,SOL (Solana),CRYPTO,20.40,USD,,STAKING,MY_WALLET,,,Validator staking reward,false
+2026-05-10T18:00:00Z,TRANSFER,0.25,BTC (Bitcoin),CRYPTO,,,,Kraken,Ledger Cold,0.0001,BTC,,Moved to self-custody,false
+2026-06-15T14:00:00Z,BUY,10,AAPL (Apple Inc.),STOCK,2120.00,USD,,,,,Interactive Brokers,Tech equity sleeve,false
+2026-08-20T12:00:00Z,DIVIDEND,10,AAPL (Apple Inc.),STOCK,2.50,USD,,,,,Interactive Brokers,Quarterly dividend,false
