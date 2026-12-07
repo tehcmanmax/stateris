@@ -1,67 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer geometric faceted octagon (ancient stater coin) -->
+    <!-- Allocation ring: largest holding -->
     <path
-        android:pathData="M54,24 L75.2,32.8 L84,54 L75.2,75.2 L54,84 L32.8,75.2 L24,54 L32.8,32.8 Z"
-        android:strokeWidth="2.8"
+        android:pathData="M56.72,28.14A26,26 0 0,1 56.72,79.86"
+        android:strokeWidth="7.5"
+        android:strokeColor="#5B83B0"
+        android:fillColor="#00000000" />
+    <!-- Allocation ring: second holding -->
+    <path
+        android:pathData="M51.28,79.86A26,26 0 0,1 28.57,48.59"
+        android:strokeWidth="7.5"
+        android:strokeColor="#7FA7B5"
+        android:fillColor="#00000000" />
+    <!-- Allocation ring: third holding -->
+    <path
+        android:pathData="M30.25,43.42A26,26 0 0,1 51.28,28.14"
+        android:strokeWidth="7.5"
+        android:strokeColor="#8A8FB5"
+        android:fillColor="#00000000" />
+    <!-- Rising performance line -->
+    <path
+        android:pathData="M39.62,64.38 L48.38,55.0 L55.25,60.62 L67.75,46.25"
+        android:strokeWidth="4.2"
+        android:strokeColor="#E4E4E6"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:fillColor="#1122D3EE">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:type="linear"
-                android:startX="24"
-                android:startY="24"
-                android:endX="84"
-                android:endY="84">
-                <item android:color="#22D3EE" android:offset="0.0" />
-                <item android:color="#3B82F6" android:offset="0.55" />
-                <item android:color="#6366F1" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Upper ascending facet -->
-    <path android:pathData="M54,32 L70,49 L54,55.5 L38,49 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="38"
-                android:startY="32"
-                android:endX="70"
-                android:endY="55.5">
-                <item android:color="#67E8F9" android:offset="0.0" />
-                <item android:color="#22D3EE" android:offset="0.5" />
-                <item android:color="#3B82F6" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Equilibrium balance beam -->
+        android:fillColor="#00000000" />
+    <!-- Latest value -->
     <path
-        android:pathData="M35.5,54 L72.5,54"
-        android:strokeWidth="2.0"
-        android:strokeColor="#E0F2FE"
-        android:strokeLineCap="round" />
-    <!-- Lower counter-weight facet -->
-    <path android:pathData="M54,76 L38,59 L54,52.5 L70,59 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="38"
-                android:startY="52.5"
-                android:endX="70"
-                android:endY="76">
-                <item android:color="#3B82F6" android:offset="0.0" />
-                <item android:color="#1D4ED8" android:offset="0.6" />
-                <item android:color="#4F46E5" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Center crisp spark pivot -->
-    <path
-        android:pathData="M54,50 L58,54 L54,58 L50,54 Z"
-        android:fillColor="#F8FAFC" />
+        android:pathData="M67.75,46.25m-4.4,0a4.4,4.4 0,1 1,8.8 0a4.4,4.4 0,1 1,-8.8 0"
+        android:fillColor="#4FAF7A" />
 </vector>

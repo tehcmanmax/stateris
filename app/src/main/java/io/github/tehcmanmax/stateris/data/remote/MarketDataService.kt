@@ -4,6 +4,7 @@ import io.github.tehcmanmax.stateris.BuildConfig
 import io.github.tehcmanmax.stateris.data.local.AssetEntity
 import io.github.tehcmanmax.stateris.data.preferences.UserPreferences
 import io.github.tehcmanmax.stateris.data.repository.SeedAssets
+import io.github.tehcmanmax.stateris.domain.engine.MarketTickers
 import io.github.tehcmanmax.stateris.domain.model.AssetType
 import io.github.tehcmanmax.stateris.domain.model.Blockchain
 import io.github.tehcmanmax.stateris.domain.model.ChartPoint
@@ -242,7 +243,7 @@ class MarketDataService(private val http: HttpHelper) {
                 !it.isCustom
         }
         for (a in tradAssets) {
-            val ticker = a.yahooSymbol ?: a.symbol
+            val ticker = MarketTickers.yahooTicker(a.symbol, a.type, a.yahooSymbol) ?: continue
             runCatching {
                 val quote = fetchYahooQuote(a.id, ticker)
                 if (quote != null) {
@@ -324,7 +325,7 @@ class MarketDataService(private val http: HttpHelper) {
         }
 
         if (asset.type != AssetType.CRYPTO) {
-            val ticker = asset.yahooSymbol ?: asset.symbol
+            val ticker = MarketTickers.yahooTicker(asset.symbol, asset.type, asset.yahooSymbol) ?: return emptyList()
             return fetchYahooHistory(ticker, range)
         }
 
@@ -402,6 +403,28 @@ class MarketDataService(private val http: HttpHelper) {
         }
         return emptyList()
     }
+
+    /**
+     * Finds the CoinGecko id for a crypto asset that was created from a bare symbol (CSV import,
+     * wallet sync) and so has no price source. Only ranked coins with an exact symbol match are
+     * accepted, preferring a name match, so a look-alike token with the same ticker is not picked.
+     */
+    suspend fun lookupCoinGeckoId(symbol: String, name: String, prefs: UserPreferences): String? = runCatching {
+        val sym = symbol.trim().uppercase()
+        val coins = http.getJson(
+            "https://api.coingecko.com/api/v3/search?query=${encode(sym)}",
+            geckoHeaders(prefs)
+        ).asObj()?.arr("coins") ?: return@runCatching null
+        val candidates = coins.mapNotNull { el ->
+            val o = el.asObj() ?: return@mapNotNull null
+            val id = o.str("id") ?: return@mapNotNull null
+            if (!o.str("symbol").equals(sym, ignoreCase = true)) return@mapNotNull null
+            val rank = o.intVal("market_cap_rank") ?: return@mapNotNull null
+            Triple(id, o.str("name").orEmpty(), rank)
+        }
+        val nameMatch = candidates.filter { it.second.equals(name.trim(), ignoreCase = true) }
+        (nameMatch.ifEmpty { candidates }).minByOrNull { it.third }?.first
+    }.getOrNull()
 
     /** Universal remote search across CoinGecko (crypto), DefiLlama (0x contracts), and Yahoo Finance (stocks/ETFs). */
     suspend fun searchRemoteAssets(query: String, prefs: UserPreferences): List<AssetEntity> {

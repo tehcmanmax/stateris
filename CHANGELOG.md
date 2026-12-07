@@ -2,6 +2,19 @@
 
 All notable changes to **Stateris** are documented here.
 
+## [1.0.2] - 2026-12-07
+
+### Fixed
+- Holdings with no live price (e.g. gold imported as `GOLD (Gold (non expiry))`) were valued at $0, left out of the portfolio total and shown as a -100% loss.
+  - Currency names with nested brackets are now split correctly (`GOLD` / `Gold (non expiry)`). Assets already imported with the broken symbol are repaired on the next price refresh.
+  - Commodities map to real Yahoo tickers (gold → `GC=F`, silver → `SI=F`, etc.) instead of the bare symbol (`GOLD` on Yahoo is Barrick Gold stock). Forex pairs map to `EURUSD=X` style tickers.
+  - Crypto imported under a symbol that Binance does not list gets its CoinGecko id looked up once, so it is priced too.
+  - If a holding still has no live quote, it is valued at its last trade price (marked "last trade") instead of $0.
+- Re-importing a CSV that was imported with an older version still detects the duplicates.
+
+### Changed
+- New app icon and logo: an allocation ring with a rising line, instead of the crypto-style faceted coin. The themed (monochrome) icon and the website logo match.
+
 ## [1.0.1] - 2026-12-07
 
 ### Fixed

@@ -1,5 +1,6 @@
 package io.github.tehcmanmax.stateris.domain.csv
 
+import io.github.tehcmanmax.stateris.domain.engine.MarketTickers
 import io.github.tehcmanmax.stateris.domain.model.AssetType
 import io.github.tehcmanmax.stateris.domain.model.CsvImportPreview
 import io.github.tehcmanmax.stateris.domain.model.CsvImportWarning
@@ -213,7 +214,7 @@ object TransactionCsvParser {
             val dedupKey = buildDedupKey(
                 timestampMillis = timestamp,
                 way = way,
-                symbol = symbol,
+                symbol = legacyDedupSymbol(baseCurRaw),
                 baseAmount = cleanBaseAmt,
                 quoteAmount = computedQuoteAmt,
                 quoteCurrency = quoteCur,
@@ -260,17 +261,16 @@ object TransactionCsvParser {
         )
     }
 
-    fun splitCurrencyAndName(raw: String): Pair<String, String> {
+    fun splitCurrencyAndName(raw: String): Pair<String, String> = MarketTickers.splitSymbolAndName(raw)
+
+    /**
+     * Symbol as parsed before nested brackets were supported. Duplicate-detection keys keep using it
+     * so re-importing a file that was imported with an older version still matches existing rows.
+     */
+    private fun legacyDedupSymbol(raw: String): String {
         val trimmed = raw.trim()
         val match = bracketNameRegex.matchEntire(trimmed)
-        return if (match != null) {
-            val sym = match.groupValues[1].trim().removeSuffix("*").uppercase()
-            val nm = match.groupValues[2].trim()
-            sym to nm
-        } else {
-            val sym = trimmed.removeSuffix("*").uppercase()
-            sym to sym
-        }
+        return (match?.groupValues?.get(1)?.trim() ?: trimmed).removeSuffix("*").uppercase()
     }
 
     fun buildDedupKey(
@@ -317,8 +317,11 @@ object TransactionCsvParser {
         "RON", "BGN", "TRY", "BRL", "MXN", "INR", "CNY", "HKD", "SGD", "KRW", "ZAR", "ILS", "AED", "UAH", "RUB"
     )
 
-    private fun inferAssetType(symbol: String): String =
-        if (symbol.uppercase() in fiatCodes) "FIAT" else "CRYPTO"
+    private fun inferAssetType(symbol: String): String = when (symbol.uppercase()) {
+        in fiatCodes -> "FIAT"
+        in MarketTickers.commoditySymbols -> "COMMODITY"
+        else -> "CRYPTO"
+    }
 
     private fun normalizeHeader(raw: String): String =
         raw.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")

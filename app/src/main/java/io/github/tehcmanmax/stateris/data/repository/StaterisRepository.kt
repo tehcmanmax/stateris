@@ -12,10 +12,12 @@ import io.github.tehcmanmax.stateris.data.local.TrackedWalletEntity
 import io.github.tehcmanmax.stateris.data.local.TransactionEntity
 import io.github.tehcmanmax.stateris.data.local.WalletTokenStateEntity
 import io.github.tehcmanmax.stateris.data.preferences.UserPreferencesRepository
+import io.github.tehcmanmax.stateris.data.remote.LiveQuote
 import io.github.tehcmanmax.stateris.data.remote.MarketDataService
 import io.github.tehcmanmax.stateris.data.remote.WalletSyncService
 import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvExporter
 import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvParser
+import io.github.tehcmanmax.stateris.domain.engine.MarketTickers
 import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
 import io.github.tehcmanmax.stateris.domain.engine.PortfolioCalculator
 import io.github.tehcmanmax.stateris.domain.model.AlertCondition
@@ -83,6 +85,9 @@ class StaterisRepository(
     }
 
     private val refreshMutex = Mutex()
+
+    /** Crypto assets already looked up on CoinGecko this session, so a miss is not retried every refresh. */
+    private val geckoLookupAttempted = mutableSetOf<String>()
 
     private val _marketHealth = MutableStateFlow(MarketDataHealth())
     val marketHealth: StateFlow<MarketDataHealth> = _marketHealth.asStateFlow()
@@ -277,10 +282,13 @@ class StaterisRepository(
                     db.assetDao().upsertAll(merged)
                 }
 
+                repairAssetIdentities()
+
                 // 2. Refresh active holdings & watchlisted assets using high-quota Binance + DefiLlama + Yahoo
                 val activeAssets = (db.assetDao().getActiveAndWatched() + db.assetDao().getAll().filter { it.type != AssetType.CRYPTO })
                     .distinctBy { it.id }
-                val (liveQuotes, liveSource) = marketService.refreshAssetQuotes(activeAssets, fx.ratesFromUsd)
+                val (firstQuotes, liveSource) = marketService.refreshAssetQuotes(activeAssets, fx.ratesFromUsd)
+                val liveQuotes = firstQuotes + resolveUnpricedCrypto(activeAssets, firstQuotes.keys, fx.ratesFromUsd)
                 val now = System.currentTimeMillis()
                 for ((id, q) in liveQuotes) {
                     db.assetDao().updateMarketQuote(
@@ -870,8 +878,55 @@ class StaterisRepository(
     // -------------------------------------------------------------------------
     // Internal Helpers
     // -------------------------------------------------------------------------
-    private suspend fun resolveOrCreateAsset(symbol: String, name: String, type: AssetType): AssetEntity {
-        val cleanSym = symbol.trim().uppercase()
+    /**
+     * Fixes assets created by older imports whose symbol still holds a bracketed name
+     * (e.g. `GOLD (GOLD (NON EXPIRY))`) or whose Yahoo ticker points at the wrong instrument,
+     * which left them without a price and valued at $0. Rows are updated in place (same id).
+     */
+    private suspend fun repairAssetIdentities() {
+        val fixes = db.assetDao().getAll().mapNotNull { a ->
+            if (a.isCustom || a.contractAddress != null) return@mapNotNull null
+            val (sym, parsedName) = if (MarketTickers.hasEmbeddedName(a.symbol)) {
+                MarketTickers.splitSymbolAndName(a.symbol)
+            } else a.symbol to a.name
+            val name = if (a.name.equals(a.symbol, ignoreCase = true)) parsedName else a.name
+            val yahoo = if (a.type == AssetType.CRYPTO || a.type == AssetType.FIAT) {
+                a.yahooSymbol
+            } else MarketTickers.yahooTicker(sym, a.type, a.yahooSymbol?.takeUnless { MarketTickers.hasEmbeddedName(it) })
+            val fixed = a.copy(symbol = sym, name = name, yahooSymbol = yahoo)
+            fixed.takeIf { it != a }
+        }
+        if (fixes.isNotEmpty()) db.assetDao().upsertAll(fixes)
+    }
+
+    /**
+     * Crypto bought via CSV or wallet sync under a bare symbol has no CoinGecko id, so if Binance does
+     * not list it nothing prices it. Look the id up once, store it, and price it via DefiLlama.
+     */
+    private suspend fun resolveUnpricedCrypto(
+        activeAssets: List<AssetEntity>,
+        pricedIds: Set<String>,
+        fxRatesFromUsd: Map<String, Double>
+    ): Map<String, LiveQuote> {
+        val orphans = activeAssets.filter {
+            it.type == AssetType.CRYPTO && !it.isCustom && it.contractAddress == null &&
+                it.coinGeckoId.isNullOrBlank() && it.id !in pricedIds && it.id !in geckoLookupAttempted
+        }.take(5)
+        if (orphans.isEmpty()) return emptyMap()
+        val currentPrefs = prefs.current()
+        val resolved = orphans.mapNotNull { a ->
+            geckoLookupAttempted.add(a.id)
+            val geckoId = marketService.lookupCoinGeckoId(a.symbol, a.name, currentPrefs) ?: return@mapNotNull null
+            a.copy(coinGeckoId = geckoId)
+        }
+        if (resolved.isEmpty()) return emptyMap()
+        db.assetDao().upsertAll(resolved)
+        return marketService.refreshAssetQuotes(resolved, fxRatesFromUsd).first
+    }
+
+    private suspend fun resolveOrCreateAsset(rawSymbol: String, rawName: String, type: AssetType): AssetEntity {
+        val (cleanSym, parsedName) = MarketTickers.splitSymbolAndName(rawSymbol)
+        val name = if (rawName.equals(rawSymbol, ignoreCase = true)) parsedName else rawName
         val matches = db.assetDao().findBySymbol(cleanSym)
         val exact = matches.firstOrNull { it.type == type && it.name.equals(name, ignoreCase = true) }
             ?: matches.firstOrNull { it.type == type }
@@ -889,7 +944,9 @@ class StaterisRepository(
             symbol = cleanSym,
             name = name.ifBlank { cleanSym },
             type = type,
-            yahooSymbol = if (type in setOf(AssetType.STOCK, AssetType.FUND, AssetType.COMMODITY, AssetType.INDEX)) cleanSym else null,
+            yahooSymbol = if (type in setOf(AssetType.STOCK, AssetType.FUND, AssetType.COMMODITY, AssetType.INDEX, AssetType.FOREX)) {
+                MarketTickers.yahooTicker(cleanSym, type, null)
+            } else null,
             currentPriceUsd = if (cleanSym in setOf("USD", "USDT", "USDC", "DAI", "FDUSD", "BUSD", "USDE")) 1.0 else 0.0,
             accentColor = SeedAssets.deterministicColor(cleanSym)
         )
@@ -940,10 +997,11 @@ class StaterisRepository(
         return db.assetDao().getById(id) ?: entity
     }
 
-    private fun inferAssetType(symbol: String): AssetType =
-        if (symbol.uppercase() in setOf("USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "PLN", "SEK", "BRL", "INR")) {
-            AssetType.FIAT
-        } else AssetType.CRYPTO
+    private fun inferAssetType(symbol: String): AssetType = when (symbol.uppercase()) {
+        in setOf("USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "PLN", "SEK", "BRL", "INR") -> AssetType.FIAT
+        in MarketTickers.commoditySymbols -> AssetType.COMMODITY
+        else -> AssetType.CRYPTO
+    }
 
     private suspend fun updateBtcEthHealthFromDb(refreshedAt: Long? = null, source: String? = null) {
         val btc = db.assetDao().getById("bitcoin")?.currentPriceUsd ?: 0.0

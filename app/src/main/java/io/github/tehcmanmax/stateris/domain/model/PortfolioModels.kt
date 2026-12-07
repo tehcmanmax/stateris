@@ -28,7 +28,9 @@ data class HoldingSummary(
     val sparkline7d: List<Double>,
     val transactionCount: Int,
     val primarySource: String?,
-    val isWatched: Boolean
+    val isWatched: Boolean,
+    /** True when no live quote exists and [currentPriceUsd] is the last trade price (or average cost). */
+    val isPriceEstimated: Boolean = false
 ) {
     val totalPnlUsd: BigDecimal get() = unrealizedPnlUsd + realizedPnlUsd + totalIncomeUsd
 }

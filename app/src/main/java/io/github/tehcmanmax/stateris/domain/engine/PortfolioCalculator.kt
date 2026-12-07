@@ -71,7 +71,8 @@ object PortfolioCalculator {
 
         for ((assetId, txs) in byAsset) {
             val asset = assetsById[assetId] ?: continue
-            val currentPriceUsd = BigDecimal.valueOf(asset.currentPriceUsd.coerceAtLeast(0.0))
+            val livePriceUsd = BigDecimal.valueOf(asset.currentPriceUsd.coerceAtLeast(0.0))
+            var lastTradeUnitUsd = BigDecimal.ZERO
 
             val lots = ArrayDeque<Lot>()
             var wacQty = BigDecimal.ZERO
@@ -102,6 +103,11 @@ object PortfolioCalculator {
                     txTotalUsd.divide(qty, MC)
                 } else {
                     BigDecimal.ZERO
+                }
+
+                // Remember the latest execution price as a fallback valuation (dividends carry cash per share, not a price)
+                if (unitPriceUsd > BigDecimal.ZERO && tx.way != TransactionWay.DIVIDEND && tx.way != TransactionWay.TRANSFER) {
+                    lastTradeUnitUsd = unitPriceUsd
                 }
 
                 // If fee was paid in the base asset itself on a deposit/transfer/withdraw
@@ -217,8 +223,13 @@ object PortfolioCalculator {
 
             val cleanQty = if (remainingQty <= EPSILON) BigDecimal.ZERO else remainingQty
             val cleanCost = if (cleanQty == BigDecimal.ZERO) BigDecimal.ZERO else remainingCostUsd
-            val marketValueUsd = cleanQty.multiply(currentPriceUsd, MC)
             val avgBuyPrice = if (cleanQty > EPSILON) cleanCost.divide(cleanQty, MC) else BigDecimal.ZERO
+            // No live quote (unknown ticker, feed outage, manual asset without a price): value the position at the
+            // last trade price instead of $0, so it still counts toward totals and does not show a -100% loss.
+            val fallbackUnitUsd = if (lastTradeUnitUsd > BigDecimal.ZERO) lastTradeUnitUsd else avgBuyPrice
+            val isPriceEstimated = livePriceUsd <= BigDecimal.ZERO && fallbackUnitUsd > BigDecimal.ZERO
+            val currentPriceUsd = if (isPriceEstimated) fallbackUnitUsd else livePriceUsd
+            val marketValueUsd = cleanQty.multiply(currentPriceUsd, MC)
 
             val netCostForBreakEven = cleanCost.subtract(realizedUsd, MC).subtract(incomeUsd, MC).coerceAtLeastZero()
             val breakEven = if (cleanQty > EPSILON) netCostForBreakEven.divide(cleanQty, MC) else BigDecimal.ZERO
@@ -228,7 +239,7 @@ object PortfolioCalculator {
                 unrealizedUsd.divide(cleanCost, MC).toDouble() * 100.0
             } else 0.0
 
-            val change24hPct = asset.change24hPct
+            val change24hPct = if (isPriceEstimated) 0.0 else asset.change24hPct
             val prevValue24h = if (1.0 + change24hPct / 100.0 > 0.0001) {
                 marketValueUsd.toDouble() / (1.0 + change24hPct / 100.0)
             } else {
@@ -262,7 +273,8 @@ object PortfolioCalculator {
                 sparkline7d = asset.sparkline7d,
                 transactionCount = txs.size,
                 primarySource = sourceCounts.maxByOrNull { it.value }?.key,
-                isWatched = asset.isWatchlisted
+                isWatched = asset.isWatchlisted,
+                isPriceEstimated = isPriceEstimated
             )
 
             totalFeesUsd = totalFeesUsd.add(assetFeesUsd, MC)
@@ -484,6 +496,9 @@ object PortfolioCalculator {
 
         val points = ArrayList<ChartPoint>(numPoints + 1)
         val hasSparkline = summary.holdings.any { it.sparkline7d.size >= 4 }
+        // Same fallback valuation as computeSummary for assets without a live quote
+        val fallbackPrice = (summary.holdings + summary.closedHoldings)
+            .associate { it.assetId to it.currentPriceUsd.toDouble() }
         val hasSeries = assetPriceSeries.values.any { it.size >= 2 }
 
         for (i in 0..numPoints) {
@@ -520,9 +535,10 @@ object PortfolioCalculator {
             for ((assetId, q) in qtyAtT) {
                 if (q <= 1e-12) continue
                 val asset = assetsById[assetId] ?: continue
+                val livePrice = asset.currentPriceUsd.takeIf { it > 0.0 } ?: fallbackPrice[assetId] ?: 0.0
                 val series = assetPriceSeries[assetId]
                 val priceAtT = when {
-                    hasSeries && !series.isNullOrEmpty() -> interpolateSeries(series, t, asset.currentPriceUsd)
+                    hasSeries && !series.isNullOrEmpty() -> interpolateSeries(series, t, livePrice)
                     hasSparkline && asset.sparkline7d.size >= 4 -> {
                         val sp = asset.sparkline7d
                         val spIdx = when (range) {
@@ -539,20 +555,20 @@ object PortfolioCalculator {
                         val rawSp = interpolateIndex(sp, spIdx)
                         val lastSp = sp.lastOrNull()?.takeIf { it > 0.0 } ?: 1.0
                         // Normalize sparkline to current live price
-                        rawSp * (asset.currentPriceUsd / lastSp)
+                        rawSp * (livePrice / lastSp)
                     }
                     else -> {
                         // Linear fallback anchored to 24h change or avg buy price
                         val startPrice = when (range) {
-                            TimeRange.H1 -> asset.currentPriceUsd / (1.0 + (asset.change24hPct / 100.0) / 12.0)
-                            TimeRange.D1 -> asset.currentPriceUsd / (1.0 + asset.change24hPct / 100.0)
+                            TimeRange.H1 -> livePrice / (1.0 + (asset.change24hPct / 100.0) / 12.0)
+                            TimeRange.D1 -> livePrice / (1.0 + asset.change24hPct / 100.0)
                             else -> {
                                 val h = summary.holdings.firstOrNull { it.assetId == assetId }
                                 val avg = h?.averageBuyPriceUsd?.toDouble() ?: 0.0
-                                if (avg > 0.0) avg else asset.currentPriceUsd
+                                if (avg > 0.0) avg else livePrice
                             }
                         }
-                        startPrice + (asset.currentPriceUsd - startPrice) * fraction
+                        startPrice + (livePrice - startPrice) * fraction
                     }
                 }
                 valueAtT += q * priceAtT.coerceAtLeast(0.0)

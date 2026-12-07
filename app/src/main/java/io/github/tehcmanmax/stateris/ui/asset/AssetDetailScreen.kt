@@ -266,8 +266,10 @@ fun AssetDetailScreen(
         }
 
         val pts = state.chartPoints
-        val shownPrice = scrubbed?.value ?: asset.currentPriceUsd
-        val firstPrice = pts.firstOrNull()?.value ?: asset.currentPriceUsd
+        val estimatedPrice = state.holding?.takeIf { it.isPriceEstimated }?.currentPriceUsd?.toDouble()
+        val spotPrice = asset.currentPriceUsd.takeIf { it > 0.0 } ?: estimatedPrice ?: asset.currentPriceUsd
+        val shownPrice = scrubbed?.value ?: spotPrice
+        val firstPrice = pts.firstOrNull()?.value ?: spotPrice
         val periodPct = if (scrubbed != null && firstPrice > 0.0) {
             ((scrubbed!!.value - firstPrice) / firstPrice) * 100.0
         } else if (state.selectedRange == TimeRange.D1 || pts.size < 2 || firstPrice <= 0.0) {
@@ -285,7 +287,11 @@ fun AssetDetailScreen(
             item(key = "price_chart") {
                 StaterisCard(cornerRadius = 8.dp) {
                     Text(
-                        text = if (scrubbed != null) NumberFormatter.formatChartTimestamp(scrubbed!!.timestampMillis, state.selectedRange.durationMillis) else "Spot Price",
+                        text = when {
+                            scrubbed != null -> NumberFormatter.formatChartTimestamp(scrubbed!!.timestampMillis, state.selectedRange.durationMillis)
+                            asset.currentPriceUsd <= 0.0 && estimatedPrice != null -> "Last trade price · no live quote"
+                            else -> "Spot Price"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.textMuted
                     )

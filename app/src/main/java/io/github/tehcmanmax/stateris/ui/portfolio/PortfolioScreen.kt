@@ -649,9 +649,13 @@ private fun HoldingRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${NumberFormatter.formatPrice(holding.currentPriceUsd.toDouble(), currency, rate)} · ${NumberFormatter.formatPercent(holding.change24hPct)}",
+                    text = if (holding.isPriceEstimated) {
+                        "${NumberFormatter.formatPrice(holding.currentPriceUsd.toDouble(), currency, rate)} · last trade"
+                    } else {
+                        "${NumberFormatter.formatPrice(holding.currentPriceUsd.toDouble(), currency, rate)} · ${NumberFormatter.formatPercent(holding.change24hPct)}"
+                    },
                     style = MaterialTheme.typography.labelSmall.tnum(),
-                    color = if (is24hPos) ext.gain else ext.loss,
+                    color = if (holding.isPriceEstimated) ext.textMuted else if (is24hPos) ext.gain else ext.loss,
                     maxLines = 1
                 )
             }
