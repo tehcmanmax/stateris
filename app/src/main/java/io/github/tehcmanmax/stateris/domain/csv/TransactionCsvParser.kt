@@ -243,20 +243,22 @@ object TransactionCsvParser {
                     broker = broker,
                     notes = notes,
                     syncBaseHolding = sync,
-                    affectsQuoteHolding = affectsQuote && computedQuoteAmt != null,
+                    affectsQuoteHolding = affectsQuote && computedQuoteAmt != null && QuoteHoldingSyncMatcher.counterWayFor(way) != null,
                     dedupKey = dedupKey,
                     isDuplicate = isDup
                 )
             )
         }
 
+        val resolvedRows = QuoteHoldingSyncMatcher.suppressRepresentedQuoteSyncs(parsed)
+
         return CsvImportPreview(
             fileName = fileName,
             detectedFormat = formatName,
             skippedHeaderLines = headerIdx,
-            rows = parsed,
+            rows = resolvedRows,
             warnings = warnings,
-            duplicateCount = parsed.count { it.isDuplicate },
+            duplicateCount = resolvedRows.count { it.isDuplicate },
             uniqueAssets = uniqueAssets.toList()
         )
     }

@@ -15,6 +15,7 @@ import io.github.tehcmanmax.stateris.data.preferences.UserPreferencesRepository
 import io.github.tehcmanmax.stateris.data.remote.LiveQuote
 import io.github.tehcmanmax.stateris.data.remote.MarketDataService
 import io.github.tehcmanmax.stateris.data.remote.WalletSyncService
+import io.github.tehcmanmax.stateris.domain.csv.QuoteHoldingSyncMatcher
 import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvExporter
 import io.github.tehcmanmax.stateris.domain.csv.TransactionCsvParser
 import io.github.tehcmanmax.stateris.domain.engine.MarketTickers
@@ -129,6 +130,7 @@ class StaterisRepository(
         if (db.assetDao().count() < SeedAssets.initialCatalog.size) {
             db.assetDao().insertIgnore(SeedAssets.initialCatalog)
         }
+        repairDuplicateSyncedHoldings()
         updateBtcEthHealthFromDb()
     }
 
@@ -230,11 +232,7 @@ class StaterisRepository(
         val quoteAmt = NumberFormatter.safeBigDecimal(tx.quoteAmount).abs()
         if (quoteAmt <= BigDecimal.ZERO) return
         val quoteAsset = resolveOrCreateAsset(quoteSym, quoteSym, inferAssetType(quoteSym))
-        val counterWay = when (tx.way) {
-            TransactionWay.BUY -> TransactionWay.WITHDRAW
-            TransactionWay.SELL, TransactionWay.DIVIDEND -> TransactionWay.DEPOSIT
-            else -> return
-        }
+        val counterWay = QuoteHoldingSyncMatcher.counterWayFor(tx.way) ?: return
         val counterTx = TransactionEntity(
             portfolioId = tx.portfolioId,
             assetId = quoteAsset.id,
@@ -243,7 +241,7 @@ class StaterisRepository(
             quoteCurrency = quoteSym,
             exchange = tx.exchange,
             broker = tx.broker,
-            notes = "Synced holding from ${tx.way.label} ${tx.assetId}",
+            notes = QuoteHoldingSyncMatcher.staterisSyncNote(tx.way, tx.assetId),
             timestampMillis = tx.timestampMillis,
             syncHolding = false
         )
@@ -830,6 +828,7 @@ class StaterisRepository(
                 PriceAlertEntity(assetId = al.assetId, condition = cond, targetValue = al.targetValue, enabled = al.enabled, repeating = al.repeating)
             )
         }
+        repairDuplicateSyncedHoldings()
         recordCurrentPortfolioSnapshots()
         count
     }
@@ -878,6 +877,31 @@ class StaterisRepository(
     // -------------------------------------------------------------------------
     // Internal Helpers
     // -------------------------------------------------------------------------
+    /**
+     * Removes redundant auto-generated quote sync rows left by earlier imports where the CSV
+     * already included the companion counter-leg, so existing ledgers fix themselves on upgrade.
+     */
+    private suspend fun repairDuplicateSyncedHoldings() {
+        val repaired = db.withTransaction {
+            val allTxs = db.transactionDao().getAllAscending()
+            if (allTxs.size < 2) return@withTransaction false
+            val assetsById = db.assetDao().getAll().associateBy { it.id }
+            val (deleteIds, clearParentIds) = QuoteHoldingSyncMatcher.findRedundantSyntheticSyncs(allTxs, assetsById)
+            if (deleteIds.isEmpty()) return@withTransaction false
+            for (id in deleteIds) {
+                db.transactionDao().deleteById(id)
+            }
+            val byId = allTxs.associateBy { it.id }
+            for (parentId in clearParentIds) {
+                byId[parentId]?.let { db.transactionDao().update(it.copy(syncHolding = false)) }
+            }
+            true
+        }
+        if (repaired) {
+            recordCurrentPortfolioSnapshots()
+        }
+    }
+
     /**
      * Fixes assets created by older imports whose symbol still holds a bracketed name
      * (e.g. `GOLD (GOLD (NON EXPIRY))`) or whose Yahoo ticker points at the wrong instrument,
