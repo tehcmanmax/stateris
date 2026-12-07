@@ -23,13 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,6 +60,9 @@ import io.github.tehcmanmax.stateris.ui.components.TagPill
 import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.ui.theme.tnum
 import kotlinx.coroutines.launch
+import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
+import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
+import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
 
 private enum class BreakdownMode(val label: String) {
     ASSET("By Asset"),
@@ -143,10 +144,8 @@ fun AnalyticsScreen(
                                 selected = mode == m,
                                 onClick = { mode = m },
                                 label = { Text(m.label, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.primary
-                                )
+                                colors = staterisChipColors(),
+                                border = staterisChipBorder(mode == m)
                             )
                         }
                     }
@@ -374,7 +373,7 @@ fun AnalyticsScreen(
                             } else "${al.targetValue}%"
                             Text("Target: $targetStr", style = MaterialTheme.typography.labelSmall.tnum(), color = ext.textMuted)
                         }
-                        Switch(checked = al.enabled, onCheckedChange = { scope.launch { repo.toggleAlert(al) } })
+                        StaterisSwitch(checked = al.enabled, onCheckedChange = { scope.launch { repo.toggleAlert(al) } })
                         IconButton(onClick = { scope.launch { repo.deleteAlert(al.id) } }) {
                             Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = ext.textMuted, modifier = Modifier.size(18.dp))
                         }

@@ -36,7 +36,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +77,9 @@ import io.github.tehcmanmax.stateris.ui.components.StaterisSearchBar
 import io.github.tehcmanmax.stateris.ui.components.TagPill
 import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.ui.theme.tnum
+import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
+import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
+import io.github.tehcmanmax.stateris.ui.components.SegmentedSelector
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -305,20 +307,16 @@ fun PortfolioScreen(
                                     selected = state.selectedTypeFilter == null,
                                     onClick = { viewModel.selectTypeFilter(null) },
                                     label = { Text("All") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                        selectedLabelColor = MaterialTheme.colorScheme.primary
-                                    )
+                                    colors = staterisChipColors(),
+                                    border = staterisChipBorder(state.selectedTypeFilter == null)
                                 )
                                 state.availableTypes.forEach { t ->
                                     FilterChip(
                                         selected = state.selectedTypeFilter == t,
                                         onClick = { viewModel.selectTypeFilter(t) },
                                         label = { Text(t.shortLabel) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                            selectedLabelColor = MaterialTheme.colorScheme.primary
-                                        )
+                                        colors = staterisChipColors(),
+                                        border = staterisChipBorder(state.selectedTypeFilter == t)
                                     )
                                 }
                             }
@@ -569,32 +567,13 @@ private fun HeroBalanceCard(
             onPointSelected = onScrub
         )
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            TimeRange.entries.forEach { range ->
-                val selected = range == state.selectedRange
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                            else Color.Transparent
-                        )
-                        .clickable { onSelectRange(range) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = range.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else ext.textMuted
-                    )
-                }
-            }
-        }
+        SegmentedSelector(
+            options = TimeRange.entries,
+            selected = state.selectedRange,
+            label = { it.label },
+            onSelect = onSelectRange,
+            compact = true
+        )
     }
 }
 
@@ -793,7 +772,7 @@ private fun PortfolioSheetOption(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .background(if (selected) StaterisThemeTokens.ext.selectedBg else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically

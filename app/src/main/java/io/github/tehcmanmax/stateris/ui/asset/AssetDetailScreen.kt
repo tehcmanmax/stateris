@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -88,6 +87,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
+import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
+import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
+import io.github.tehcmanmax.stateris.ui.components.SegmentedSelector
 
 data class AssetDetailUiState(
     val asset: AssetEntity? = null,
@@ -317,25 +320,13 @@ fun AssetDetailScreen(
                         onPointSelected = { scrubbed = it }
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TimeRange.entries.forEach { range ->
-                            val sel = range == state.selectedRange
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent)
-                                    .clickable { viewModel.selectRange(range) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = range.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (sel) MaterialTheme.colorScheme.primary else ext.textMuted,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+                    SegmentedSelector(
+                        options = TimeRange.entries,
+                        selected = state.selectedRange,
+                        label = { it.label },
+                        onSelect = { viewModel.selectRange(it) },
+                        compact = true
+                    )
                 }
             }
 
@@ -446,7 +437,7 @@ fun AssetDetailScreen(
                                     color = ext.textMuted
                                 )
                             }
-                            Switch(checked = alert.enabled, onCheckedChange = { viewModel.toggleAlert(alert) })
+                            StaterisSwitch(checked = alert.enabled, onCheckedChange = { viewModel.toggleAlert(alert) })
                             IconButton(onClick = { viewModel.deleteAlert(alert.id) }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Delete alert", tint = ext.textMuted, modifier = Modifier.size(18.dp))
                             }
@@ -492,7 +483,9 @@ fun AssetDetailScreen(
                                 selected = condition == c,
                                 onClick = { condition = c },
                                 label = { Text(lbl) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = staterisChipColors(),
+                                border = staterisChipBorder(condition == c)
                             )
                         }
                     }
@@ -505,7 +498,9 @@ fun AssetDetailScreen(
                                     targetInput = "10"
                                 },
                                 label = { Text(lbl) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = staterisChipColors(),
+                                border = staterisChipBorder(condition == c)
                             )
                         }
                     }
@@ -525,7 +520,7 @@ fun AssetDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Repeat alert (4h cooldown)", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = repeating, onCheckedChange = { repeating = it })
+                        StaterisSwitch(checked = repeating, onCheckedChange = { repeating = it })
                     }
                 }
             },
@@ -596,7 +591,7 @@ fun TransactionRowItem(
     val ext = StaterisThemeTokens.ext
     val wayColor = when {
         tx.way == TransactionWay.TRANSFER -> MaterialTheme.colorScheme.secondary
-        tx.way.isIncome -> Color(0xFF8B5CF6)
+        tx.way.isIncome -> StaterisThemeTokens.ext.income
         tx.way.addsQuantity -> ext.gain
         tx.way.removesQuantity -> ext.loss
         else -> MaterialTheme.colorScheme.primary

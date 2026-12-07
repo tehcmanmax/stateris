@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_background">#080A0F</color>
-    <color name="brand_cobalt">#3B82F6</color>
-    <color name="brand_cyan">#22D3EE</color>
+    <color name="splash_background">#111214</color>
+    <color name="brand_cobalt">#5B83B0</color>
+    <color name="brand_cyan">#7FA7B5</color>
 </resources>

@@ -190,6 +190,24 @@ enum class AppThemeMode(val label: String) {
     LIGHT("Light")
 }
 
+/** Accent colour used for buttons, selection, charts and highlights. */
+enum class AccentPalette(val label: String) {
+    COBALT("Cobalt"),
+    EMERALD("Emerald"),
+    GOLD("Gold"),
+    VIOLET("Violet"),
+    ROSE("Rose"),
+    TEAL("Teal"),
+    GRAPHITE("Graphite")
+}
+
+/** Background family used when the app is dark. */
+enum class DarkStyle(val label: String) {
+    GRAPHITE("Graphite"),
+    MIDNIGHT("Midnight"),
+    OLED("Pure black")
+}
+
 enum class HoldingSort(val label: String) {
     VALUE_DESC("Highest value"),
     VALUE_ASC("Lowest value"),

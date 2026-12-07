@@ -2,6 +2,17 @@
 
 All notable changes to **Stateris** are documented here.
 
+## [1.0.3] - 2026-12-07
+
+### Added
+- Appearance settings: Mode (System / Dark / Light), seven accent colours (Cobalt, Emerald, Gold, Violet, Rose, Teal, Graphite) and three dark backgrounds (Graphite, Midnight, Pure black). Changes apply instantly. The old "OLED Pure Black" switch carries over as the Pure black background.
+
+### Changed
+- Dark themes have clearly separated background, card and control tones, brighter secondary text and visible borders.
+- Switches were nearly invisible when off; they now have a visible thumb, track and outline in every theme.
+- Filter chips, time-range selectors and the bottom navigation use a filled selected state instead of a faint tint.
+- Accent-coloured buttons pick a readable text colour for each accent; income entries use a theme colour.
+
 ## [1.0.2] - 2026-12-07
 
 ### Fixed

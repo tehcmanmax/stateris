@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +59,8 @@ import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.ui.theme.tnum
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
+import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
 
 private enum class MarketTab(val label: String) {
     CRYPTO("Crypto"),
@@ -202,10 +203,8 @@ fun MarketsScreen(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTab = tab },
                                 label = { Text(tab.label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.primary
-                                )
+                                colors = staterisChipColors(),
+                                border = staterisChipBorder(selectedTab == tab)
                             )
                         }
                     }

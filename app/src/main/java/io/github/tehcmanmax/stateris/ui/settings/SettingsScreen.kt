@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,7 +56,6 @@ import io.github.tehcmanmax.stateris.BuildConfig
 import io.github.tehcmanmax.stateris.data.preferences.UserPreferences
 import io.github.tehcmanmax.stateris.data.repository.StaterisRepository
 import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
-import io.github.tehcmanmax.stateris.domain.model.AppThemeMode
 import io.github.tehcmanmax.stateris.domain.model.CostBasisMethod
 import io.github.tehcmanmax.stateris.domain.model.DisplayCurrency
 import io.github.tehcmanmax.stateris.domain.model.SyncInterval
@@ -67,6 +65,7 @@ import io.github.tehcmanmax.stateris.ui.components.StaterisLogo
 import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.worker.WalletAndAlertSyncWorker
 import kotlinx.coroutines.launch
+import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +82,6 @@ fun SettingsScreen(
 
     var showCurrencySheet by remember { mutableStateOf(false) }
     var showCostBasisSheet by remember { mutableStateOf(false) }
-    var showThemeSheet by remember { mutableStateOf(false) }
     var showSyncSheet by remember { mutableStateOf(false) }
     var showApiKeysDialog by remember { mutableStateOf(false) }
     var showDustDialog by remember { mutableStateOf(false) }
@@ -156,18 +154,14 @@ fun SettingsScreen(
         item(key = "appearance") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader("Appearance")
-                StaterisCard(contentPadding = PaddingValues(vertical = 4.dp)) {
-                    SettingsRow(
-                        title = "Theme",
-                        subtitle = prefs.themeMode.label,
-                        onClick = { showThemeSheet = true }
-                    )
-                    HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.5f))
-                    SettingsToggleRow(
-                        title = "OLED Pure Black",
-                        subtitle = "True #000000 background in Dark mode",
-                        checked = prefs.oledPureBlack,
-                        onCheckedChange = { scope.launch { repo.prefs.setOledPureBlack(it) } }
+                StaterisCard(contentPadding = PaddingValues(0.dp)) {
+                    AppearanceSettings(
+                        themeMode = prefs.themeMode,
+                        accent = prefs.accentPalette,
+                        darkStyle = prefs.darkStyle,
+                        onThemeMode = { scope.launch { repo.prefs.setThemeMode(it) } },
+                        onAccent = { scope.launch { repo.prefs.setAccentPalette(it) } },
+                        onDarkStyle = { scope.launch { repo.prefs.setDarkStyle(it) } }
                     )
                 }
             }
@@ -392,17 +386,6 @@ fun SettingsScreen(
         }
     }
 
-    if (showThemeSheet) {
-        OptionSheet("Theme", onDismiss = { showThemeSheet = false }) {
-            AppThemeMode.entries.forEach { m ->
-                SheetChoice(label = m.label, selected = prefs.themeMode == m) {
-                    scope.launch { repo.prefs.setThemeMode(m) }
-                    showThemeSheet = false
-                }
-            }
-        }
-    }
-
     if (showSyncSheet) {
         OptionSheet("Background Sync Interval", onDismiss = { showSyncSheet = false }) {
             SyncInterval.entries.forEach { s ->
@@ -536,7 +519,7 @@ private fun SettingsToggleRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = StaterisThemeTokens.ext.textMuted)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        StaterisSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

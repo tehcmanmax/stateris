@@ -39,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -71,6 +70,9 @@ import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
+import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
+import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
+import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -250,7 +252,9 @@ fun CsvImportExportScreen(
                             FilterChip(
                                 selected = targetPortfolioId == p.id,
                                 onClick = { targetPortfolioId = p.id },
-                                label = { Text(p.name) }
+                                label = { Text(p.name) },
+                                colors = staterisChipColors(),
+                                border = staterisChipBorder(targetPortfolioId == p.id)
                             )
                         }
                     }
@@ -389,7 +393,7 @@ fun CsvImportExportScreen(
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Skip duplicate transactions", style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = skipDuplicates, onCheckedChange = { skipDuplicates = it })
+                        StaterisSwitch(checked = skipDuplicates, onCheckedChange = { skipDuplicates = it })
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
@@ -400,7 +404,7 @@ fun CsvImportExportScreen(
                                 color = ext.textMuted
                             )
                         }
-                        Switch(checked = applyQuoteMovements, onCheckedChange = { applyQuoteMovements = it })
+                        StaterisSwitch(checked = applyQuoteMovements, onCheckedChange = { applyQuoteMovements = it })
                     }
                     Spacer(Modifier.height(10.dp))
                     val countToImport = if (skipDuplicates) p.importableCount else p.rows.size

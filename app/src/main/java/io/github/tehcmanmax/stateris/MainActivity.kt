@@ -92,7 +92,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            StaterisTheme(themeMode = prefs.themeMode, oledPureBlack = prefs.oledPureBlack) {
+            StaterisTheme(themeMode = prefs.themeMode, accent = prefs.accentPalette, darkStyle = prefs.darkStyle) {
                 if (prefs.biometricLockEnabled && !unlocked) {
                     LockScreen(onUnlock = { promptBiometric() })
                 } else {

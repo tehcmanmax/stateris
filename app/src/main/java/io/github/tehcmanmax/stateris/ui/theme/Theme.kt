@@ -2,6 +2,7 @@ package io.github.tehcmanmax.stateris.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -9,18 +10,22 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import io.github.tehcmanmax.stateris.domain.model.AccentPalette
 import io.github.tehcmanmax.stateris.domain.model.AppThemeMode
+import io.github.tehcmanmax.stateris.domain.model.DarkStyle
 
 /** Small, consistent corner radii instead of large rounded cards. */
 val StaterisShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(6.dp),
     medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(8.dp),
-    extraLarge = RoundedCornerShape(8.dp)
+    large = RoundedCornerShape(10.dp),
+    extraLarge = RoundedCornerShape(14.dp)
 )
 
 @Immutable
@@ -31,96 +36,96 @@ data class StaterisExtendedColors(
     val lossBg: Color,
     val warning: Color,
     val warningBg: Color,
+    /** Dividends, staking, airdrops and other income. */
+    val income: Color,
     val cardBorder: Color,
     val textMuted: Color,
     val cyan: Color,
+    /** Filled background for selected chips, tabs and segments. */
+    val selectedBg: Color,
+    /** Text/icon colour on [selectedBg]. */
+    val onSelected: Color,
     val isDark: Boolean
 )
 
 val LocalStaterisColors = staticCompositionLocalOf {
-    StaterisExtendedColors(
-        gain = GainGreen,
-        gainBg = GainGreenSoft,
-        loss = LossRed,
-        lossBg = LossRedSoft,
-        warning = WarnAmber,
-        warningBg = WarnAmberSoft,
-        cardBorder = ObsidianBorder,
-        textMuted = ObsidianTextMuted,
-        cyan = CyanAccent,
-        isDark = true
+    extendedColors(GraphiteSurfaces, AccentPalette.COBALT.scheme().dark, isDark = true)
+}
+
+private fun extendedColors(s: SurfacePalette, a: AccentTones, isDark: Boolean): StaterisExtendedColors {
+    val gain = if (isDark) GainDark else GainLight
+    val loss = if (isDark) LossDark else LossLight
+    val warn = if (isDark) WarnDark else WarnLight
+    val bgAlpha = if (isDark) 0.16f else 0.11f
+    return StaterisExtendedColors(
+        gain = gain,
+        gainBg = gain.copy(alpha = bgAlpha),
+        loss = loss,
+        lossBg = loss.copy(alpha = bgAlpha),
+        warning = warn,
+        warningBg = warn.copy(alpha = bgAlpha),
+        income = if (isDark) IncomeDark else IncomeLight,
+        cardBorder = s.border,
+        textMuted = s.textMuted,
+        cyan = lerp(a.primary, s.textSecondary, 0.35f),
+        selectedBg = a.container,
+        onSelected = a.onContainer,
+        isDark = isDark
     )
 }
 
-private val ObsidianColorScheme = darkColorScheme(
-    primary = Cobalt,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF26313D),
-    onPrimaryContainer = Color(0xFFC9D6E3),
-    secondary = CyanAccent,
-    onSecondary = Color(0xFF111A1D),
-    secondaryContainer = Color(0xFF243034),
-    onSecondaryContainer = Color(0xFFCADCE2),
-    tertiary = IndigoAccent,
-    background = ObsidianBg,
-    onBackground = ObsidianTextPrimary,
-    surface = ObsidianSurface,
-    onSurface = ObsidianTextPrimary,
-    surfaceVariant = ObsidianSurfaceHigh,
-    onSurfaceVariant = ObsidianTextSecondary,
-    surfaceContainerLowest = ObsidianBg,
-    surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurface,
-    surfaceContainerHigh = ObsidianSurfaceHigh,
-    surfaceContainerHighest = ObsidianSurfaceHighest,
-    outline = ObsidianBorder,
-    outlineVariant = Color(0xFF262629),
-    error = LossRed,
-    onError = Color.White
-)
+private fun colorScheme(s: SurfacePalette, a: AccentTones, isDark: Boolean): ColorScheme {
+    val secondary = lerp(a.primary, s.textSecondary, 0.35f)
+    val tertiary = lerp(a.primary, s.textSecondary, 0.6f)
+    val secondaryContainer = lerp(s.surfaceHigh, a.primary, if (isDark) 0.16f else 0.12f)
+    val base = if (isDark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = a.primary,
+        onPrimary = a.onPrimary,
+        primaryContainer = a.container,
+        onPrimaryContainer = a.onContainer,
+        inversePrimary = a.container,
+        secondary = secondary,
+        onSecondary = a.onPrimary,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = s.textPrimary,
+        tertiary = tertiary,
+        onTertiary = a.onPrimary,
+        tertiaryContainer = secondaryContainer,
+        onTertiaryContainer = s.textPrimary,
+        background = s.background,
+        onBackground = s.textPrimary,
+        surface = s.surface,
+        onSurface = s.textPrimary,
+        surfaceVariant = s.surfaceHigh,
+        onSurfaceVariant = s.textSecondary,
+        surfaceTint = Color.Transparent,
+        surfaceBright = s.surfaceHighest,
+        surfaceDim = s.background,
+        surfaceContainerLowest = s.background,
+        surfaceContainerLow = s.surface,
+        surfaceContainer = s.surface,
+        surfaceContainerHigh = s.surfaceHigh,
+        surfaceContainerHighest = s.surfaceHighest,
+        inverseSurface = s.textPrimary,
+        inverseOnSurface = s.background,
+        outline = s.outline,
+        outlineVariant = s.border,
+        scrim = Color.Black,
+        error = if (isDark) LossDark else LossLight,
+        onError = if (isDark) Color(0xFF2D0503) else Color.White,
+        errorContainer = (if (isDark) LossDark else LossLight).copy(alpha = 0.18f).compositeOn(s.surface),
+        onErrorContainer = if (isDark) Color(0xFFFFDAD6) else Color(0xFF410002)
+    )
+}
 
-private val OledColorScheme = ObsidianColorScheme.copy(
-    background = OledBg,
-    surface = OledSurface,
-    surfaceVariant = OledSurfaceHigh,
-    surfaceContainerLowest = OledBg,
-    surfaceContainerLow = OledSurface,
-    surfaceContainer = OledSurface,
-    surfaceContainerHigh = OledSurfaceHigh,
-    outline = OledBorder
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF3F6A96),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDDE5EE),
-    onPrimaryContainer = Color(0xFF203448),
-    secondary = Color(0xFF4F7D8C),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDCE8EB),
-    onSecondaryContainer = Color(0xFF223A42),
-    tertiary = Color(0xFF65698F),
-    background = LightBg,
-    onBackground = LightTextPrimary,
-    surface = LightSurface,
-    onSurface = LightTextPrimary,
-    surfaceVariant = LightSurfaceHigh,
-    onSurfaceVariant = LightTextSecondary,
-    surfaceContainerLowest = LightBg,
-    surfaceContainerLow = LightSurface,
-    surfaceContainer = LightSurface,
-    surfaceContainerHigh = LightSurfaceHigh,
-    surfaceContainerHighest = LightSurfaceHighest,
-    outline = LightBorder,
-    outlineVariant = Color(0xFFE6E6E3),
-    error = LossRedLight,
-    onError = Color.White
-)
+private fun Color.compositeOn(bg: Color): Color = lerp(bg, this.copy(alpha = 1f), this.alpha)
 
 @Composable
 fun StaterisTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    oledPureBlack: Boolean = false,
+    accent: AccentPalette = AccentPalette.COBALT,
+    darkStyle: DarkStyle = DarkStyle.GRAPHITE,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {
@@ -128,37 +133,10 @@ fun StaterisTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val scheme = when {
-        useDark && oledPureBlack -> OledColorScheme
-        useDark -> ObsidianColorScheme
-        else -> LightColorScheme
-    }
-    val extended = if (useDark) {
-        StaterisExtendedColors(
-            gain = GainGreen,
-            gainBg = GainGreenSoft,
-            loss = LossRed,
-            lossBg = LossRedSoft,
-            warning = WarnAmber,
-            warningBg = WarnAmberSoft,
-            cardBorder = if (oledPureBlack) OledBorder else ObsidianBorder,
-            textMuted = ObsidianTextMuted,
-            cyan = CyanAccent,
-            isDark = true
-        )
-    } else {
-        StaterisExtendedColors(
-            gain = GainGreenLight,
-            gainBg = Color(0x142E8253),
-            loss = LossRedLight,
-            lossBg = Color(0x14B8433D),
-            warning = Color(0xFFA9792A),
-            warningBg = Color(0x14A9792A),
-            cardBorder = LightBorder,
-            textMuted = LightTextMuted,
-            cyan = Color(0xFF4F7D8C),
-            isDark = false
-        )
+    val (scheme, extended) = remember(useDark, accent, darkStyle) {
+        val surfaces = if (useDark) darkStyle.surfaces() else LightSurfaces
+        val tones = accent.scheme().let { if (useDark) it.dark else it.light }
+        colorScheme(surfaces, tones, useDark) to extendedColors(surfaces, tones, useDark)
     }
 
     CompositionLocalProvider(LocalStaterisColors provides extended) {

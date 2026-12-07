@@ -9,8 +9,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.tehcmanmax.stateris.domain.model.AccentPalette
 import io.github.tehcmanmax.stateris.domain.model.AppThemeMode
 import io.github.tehcmanmax.stateris.domain.model.CostBasisMethod
+import io.github.tehcmanmax.stateris.domain.model.DarkStyle
 import io.github.tehcmanmax.stateris.domain.model.DisplayCurrency
 import io.github.tehcmanmax.stateris.domain.model.SyncInterval
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,8 @@ data class UserPreferences(
     val costBasisMethod: CostBasisMethod = CostBasisMethod.WAC,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val oledPureBlack: Boolean = false,
+    val accentPalette: AccentPalette = AccentPalette.COBALT,
+    val darkStyle: DarkStyle = DarkStyle.GRAPHITE,
     val discreetMode: Boolean = false,
     val screenshotProtection: Boolean = false,
     val biometricLockEnabled: Boolean = false,
@@ -48,6 +52,8 @@ class UserPreferencesRepository(private val context: Context) {
         val COST_BASIS = stringPreferencesKey("cost_basis")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val OLED_BLACK = booleanPreferencesKey("oled_black")
+        val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
+        val DARK_STYLE = stringPreferencesKey("dark_style")
         val DISCREET_MODE = booleanPreferencesKey("discreet_mode")
         val SCREENSHOT_PROTECTION = booleanPreferencesKey("screenshot_protection")
         val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock")
@@ -74,6 +80,13 @@ class UserPreferencesRepository(private val context: Context) {
                 AppThemeMode.entries.firstOrNull { it.name == name }
             } ?: AppThemeMode.DARK,
             oledPureBlack = p[Keys.OLED_BLACK] ?: false,
+            accentPalette = p[Keys.ACCENT_PALETTE]?.let { name ->
+                AccentPalette.entries.firstOrNull { it.name == name }
+            } ?: AccentPalette.COBALT,
+            // Installs from before dark styles existed only had the pure-black switch.
+            darkStyle = p[Keys.DARK_STYLE]?.let { name ->
+                DarkStyle.entries.firstOrNull { it.name == name }
+            } ?: if (p[Keys.OLED_BLACK] == true) DarkStyle.OLED else DarkStyle.GRAPHITE,
             discreetMode = p[Keys.DISCREET_MODE] ?: false,
             screenshotProtection = p[Keys.SCREENSHOT_PROTECTION] ?: false,
             biometricLockEnabled = p[Keys.BIOMETRIC_LOCK] ?: false,
@@ -99,6 +112,11 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setCostBasisMethod(m: CostBasisMethod) = edit { it[Keys.COST_BASIS] = m.name }
     suspend fun setThemeMode(m: AppThemeMode) = edit { it[Keys.THEME_MODE] = m.name }
     suspend fun setOledPureBlack(v: Boolean) = edit { it[Keys.OLED_BLACK] = v }
+    suspend fun setAccentPalette(p: AccentPalette) = edit { it[Keys.ACCENT_PALETTE] = p.name }
+    suspend fun setDarkStyle(style: DarkStyle) = edit {
+        it[Keys.DARK_STYLE] = style.name
+        it[Keys.OLED_BLACK] = style == DarkStyle.OLED
+    }
     suspend fun setDiscreetMode(v: Boolean) = edit { it[Keys.DISCREET_MODE] = v }
     suspend fun toggleDiscreetMode() = edit { it[Keys.DISCREET_MODE] = !(it[Keys.DISCREET_MODE] ?: false) }
     suspend fun setScreenshotProtection(v: Boolean) = edit { it[Keys.SCREENSHOT_PROTECTION] = v }

@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -50,6 +49,8 @@ import io.github.tehcmanmax.stateris.ui.settings.SettingsScreen
 import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.ui.transaction.AddTransactionScreen
 import io.github.tehcmanmax.stateris.ui.wallets.WalletsScreen
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Column
 
 private enum class TopTab(val route: String, val label: String, val icon: ImageVector) {
     PORTFOLIO("portfolio", "Portfolio", Icons.AutoMirrored.Rounded.ShowChart),
@@ -99,7 +100,7 @@ fun StaterisNavHost(repo: StaterisRepository) {
                     onClick = { openAddTx() },
                     shape = RoundedCornerShape(8.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 1.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = "Add transaction", modifier = Modifier.size(22.dp))
@@ -108,6 +109,8 @@ fun StaterisNavHost(repo: StaterisRepository) {
         },
         bottomBar = {
             if (showBottomBar) {
+                Column {
+                HorizontalDivider(color = StaterisThemeTokens.ext.cardBorder)
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp
@@ -120,14 +123,15 @@ fun StaterisNavHost(repo: StaterisRepository) {
                             icon = { Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(22.dp)) },
                             label = { Text(tab.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                unselectedIconColor = StaterisThemeTokens.ext.textMuted,
-                                unselectedTextColor = StaterisThemeTokens.ext.textMuted,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                selectedIconColor = StaterisThemeTokens.ext.onSelected,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                indicatorColor = StaterisThemeTokens.ext.selectedBg
                             )
                         )
                     }
+                }
                 }
             }
         }

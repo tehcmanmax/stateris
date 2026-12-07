@@ -34,7 +34,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +41,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -83,6 +81,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
+import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
+import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
+import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -229,7 +230,7 @@ fun AddTransactionScreen(
                         w == TransactionWay.BUY || w == TransactionWay.DEPOSIT -> ext.gain
                         w == TransactionWay.SELL || w == TransactionWay.WITHDRAW -> ext.loss
                         w == TransactionWay.TRANSFER -> MaterialTheme.colorScheme.secondary
-                        else -> Color(0xFF8B5CF6)
+                        else -> ext.income
                     }
                     FilterChip(
                         selected = sel,
@@ -240,10 +241,8 @@ fun AddTransactionScreen(
                             }
                         },
                         label = { Text(w.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accent.copy(alpha = 0.22f),
-                            selectedLabelColor = accent
-                        )
+                        colors = staterisChipColors(accent),
+                        border = staterisChipBorder(sel, accent)
                     )
                 }
             }
@@ -285,7 +284,9 @@ fun AddTransactionScreen(
                             FilterChip(
                                 selected = selectedPortfolioId == p.id,
                                 onClick = { selectedPortfolioId = p.id },
-                                label = { Text(p.name) }
+                                label = { Text(p.name) },
+                                colors = staterisChipColors(),
+                                border = staterisChipBorder(selectedPortfolioId == p.id)
                             )
                         }
                     }
@@ -359,7 +360,9 @@ fun AddTransactionScreen(
                         FilterChip(
                             selected = quoteCurrency == code,
                             onClick = { quoteCurrency = code },
-                            label = { Text(code, style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(code, style = MaterialTheme.typography.labelSmall) },
+                            colors = staterisChipColors(),
+                            border = staterisChipBorder(quoteCurrency == code)
                         )
                     }
                 }
@@ -448,7 +451,7 @@ fun AddTransactionScreen(
                                 color = ext.textMuted
                             )
                         }
-                        Switch(checked = syncHolding, onCheckedChange = { syncHolding = it })
+                        StaterisSwitch(checked = syncHolding, onCheckedChange = { syncHolding = it })
                     }
                 }
             }
@@ -678,7 +681,7 @@ fun AddTransactionScreen(
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(AssetType.CRYPTO, AssetType.STOCK, AssetType.FUND, AssetType.COMMODITY, AssetType.FIAT).forEach { t ->
-                            FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.shortLabel) })
+                            FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.shortLabel) }, colors = staterisChipColors(), border = staterisChipBorder(type == t))
                         }
                     }
                     if (type == AssetType.CRYPTO) {
@@ -692,7 +695,7 @@ fun AddTransactionScreen(
                         if (contract.isNotBlank()) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(Blockchain.ETHEREUM, Blockchain.BASE, Blockchain.ARBITRUM, Blockchain.OPTIMISM, Blockchain.POLYGON, Blockchain.BSC, Blockchain.SOLANA).forEach { c ->
-                                    FilterChip(selected = chain == c, onClick = { chain = c }, label = { Text(c.badge) })
+                                    FilterChip(selected = chain == c, onClick = { chain = c }, label = { Text(c.badge) }, colors = staterisChipColors(), border = staterisChipBorder(chain == c))
                                 }
                             }
                         }

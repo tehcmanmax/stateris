@@ -38,14 +38,12 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,6 +80,9 @@ import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.ui.theme.tnum
 import io.github.tehcmanmax.stateris.worker.NotificationHelper
 import kotlinx.coroutines.launch
+import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
+import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
+import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -381,10 +382,8 @@ fun WalletsScreen(
                                     validationError = null
                                 },
                                 label = { Text(chain.displayName) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = accent.copy(alpha = 0.22f),
-                                    selectedLabelColor = accent
-                                )
+                                colors = staterisChipColors(accent),
+                                border = staterisChipBorder(selectedChain == chain, accent)
                             )
                         }
                     }
@@ -406,7 +405,9 @@ fun WalletsScreen(
                                 FilterChip(
                                     selected = selectedPortfolioId == p.id,
                                     onClick = { selectedPortfolioId = p.id },
-                                    label = { Text(p.name) }
+                                    label = { Text(p.name) },
+                                    colors = staterisChipColors(),
+                                    border = staterisChipBorder(selectedPortfolioId == p.id)
                                 )
                             }
                         }
@@ -415,11 +416,11 @@ fun WalletsScreen(
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Auto-sync in background", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = autoSync, onCheckedChange = { autoSync = it })
+                    StaterisSwitch(checked = autoSync, onCheckedChange = { autoSync = it })
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Notify on incoming crypto inflows", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = notifyInflow, onCheckedChange = { notifyInflow = it })
+                    StaterisSwitch(checked = notifyInflow, onCheckedChange = { notifyInflow = it })
                 }
 
                 Button(
