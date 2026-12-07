@@ -25,6 +25,22 @@ object QuoteHoldingSyncMatcher {
 
     private enum class SyncNoteMatch { MATCH, MISMATCH, NONE }
 
+    private data class ParentTrade(
+        val way: TransactionWay,
+        val baseSymbol: String?,
+        val quoteSymbol: String?,
+        val quoteAmount: String?,
+        val timestampMillis: Long
+    )
+
+    private data class CandidateLeg(
+        val way: TransactionWay,
+        val baseSymbol: String,
+        val baseAmount: String,
+        val timestampMillis: Long,
+        val notes: String?
+    )
+
     fun staterisSyncNote(parentWay: TransactionWay, parentAssetId: String): String =
         "$STATERIS_SYNC_NOTE_PREFIX${parentWay.label} $parentAssetId"
 
@@ -72,23 +88,27 @@ object QuoteHoldingSyncMatcher {
             val portfolioTxs = byPortfolio[synthetic.portfolioId].orEmpty()
             val syntheticSymbol = assetsById[synthetic.assetId]?.symbol ?: continue
             val parent = findMatchingParent(synthetic, syntheticSymbol, portfolioTxs) ?: continue
-            val parentBaseSymbol = assetsById[parent.assetId]?.symbol
+            val parentTrade = ParentTrade(
+                way = parent.way,
+                baseSymbol = assetsById[parent.assetId]?.symbol,
+                quoteSymbol = parent.quoteCurrency,
+                quoteAmount = parent.quoteAmount,
+                timestampMillis = parent.timestampMillis
+            )
             val hasOtherCompanion = portfolioTxs.any { other ->
                 other.id != synthetic.id &&
                     other.id != parent.id &&
                     other.assetId == synthetic.assetId &&
                     other.notes?.startsWith(STATERIS_SYNC_NOTE_PREFIX) != true &&
                     isCompanionQuoteLeg(
-                        parentWay = parent.way,
-                        parentBaseSymbol = parentBaseSymbol,
-                        parentQuoteSymbol = parent.quoteCurrency,
-                        parentQuoteAmount = parent.quoteAmount,
-                        parentTimestampMillis = parent.timestampMillis,
-                        candidateWay = other.way,
-                        candidateBaseSymbol = syntheticSymbol,
-                        candidateBaseAmount = other.baseAmount,
-                        candidateTimestampMillis = other.timestampMillis,
-                        candidateNotes = other.notes
+                        parent = parentTrade,
+                        candidate = CandidateLeg(
+                            way = other.way,
+                            baseSymbol = syntheticSymbol,
+                            baseAmount = other.baseAmount,
+                            timestampMillis = other.timestampMillis,
+                            notes = other.notes
+                        )
                     )
             }
             if (hasOtherCompanion) {
@@ -113,44 +133,39 @@ object QuoteHoldingSyncMatcher {
             synthetic.notes == staterisSyncNote(parent.way, parent.assetId)
     }
 
-    private fun hasCompanionInCsv(idx: Int, parent: ParsedCsvRow, rows: List<ParsedCsvRow>): Boolean =
-        rows.indices.any { otherIdx ->
+    private fun hasCompanionInCsv(idx: Int, parent: ParsedCsvRow, rows: List<ParsedCsvRow>): Boolean {
+        val parentTrade = ParentTrade(
+            way = parent.way,
+            baseSymbol = parent.baseSymbol,
+            quoteSymbol = parent.quoteCurrency,
+            quoteAmount = parent.quoteAmount,
+            timestampMillis = parent.timestampMillis
+        )
+        return rows.indices.any { otherIdx ->
             otherIdx != idx && isCompanionQuoteLeg(
-                parentWay = parent.way,
-                parentBaseSymbol = parent.baseSymbol,
-                parentQuoteSymbol = parent.quoteCurrency,
-                parentQuoteAmount = parent.quoteAmount,
-                parentTimestampMillis = parent.timestampMillis,
-                candidateWay = rows[otherIdx].way,
-                candidateBaseSymbol = rows[otherIdx].baseSymbol,
-                candidateBaseAmount = rows[otherIdx].baseAmount,
-                candidateTimestampMillis = rows[otherIdx].timestampMillis,
-                candidateNotes = rows[otherIdx].notes
+                parent = parentTrade,
+                candidate = CandidateLeg(
+                    way = rows[otherIdx].way,
+                    baseSymbol = rows[otherIdx].baseSymbol,
+                    baseAmount = rows[otherIdx].baseAmount,
+                    timestampMillis = rows[otherIdx].timestampMillis,
+                    notes = rows[otherIdx].notes
+                )
             )
         }
+    }
 
-    internal fun isCompanionQuoteLeg(
-        parentWay: TransactionWay,
-        parentBaseSymbol: String?,
-        parentQuoteSymbol: String?,
-        parentQuoteAmount: String?,
-        parentTimestampMillis: Long,
-        candidateWay: TransactionWay,
-        candidateBaseSymbol: String,
-        candidateBaseAmount: String,
-        candidateTimestampMillis: Long,
-        candidateNotes: String?
-    ): Boolean {
-        if (parentQuoteSymbol.isNullOrBlank()) return false
-        if (!candidateBaseSymbol.equals(parentQuoteSymbol, ignoreCase = true)) return false
-        if (abs(candidateTimestampMillis - parentTimestampMillis) > TIMESTAMP_TOLERANCE_MILLIS) return false
-        if (!matchesQuoteDirection(parentWay, candidateWay)) return false
+    private fun isCompanionQuoteLeg(parent: ParentTrade, candidate: CandidateLeg): Boolean {
+        val quoteSymbol = parent.quoteSymbol?.takeIf { it.isNotBlank() } ?: return false
+        if (!candidate.baseSymbol.equals(quoteSymbol, ignoreCase = true)) return false
+        if (abs(candidate.timestampMillis - parent.timestampMillis) > TIMESTAMP_TOLERANCE_MILLIS) return false
+        if (!matchesQuoteDirection(parent.way, candidate.way)) return false
 
-        val noteMatch = classifySyncNote(candidateNotes?.trim().orEmpty(), parentWay, parentBaseSymbol, parentQuoteSymbol)
+        val noteMatch = classifySyncNote(candidate.notes?.trim().orEmpty(), parent.way, parent.baseSymbol, quoteSymbol)
         if (noteMatch == SyncNoteMatch.MISMATCH) return false
 
-        val expected = parentQuoteAmount?.toBigDecimalOrNull()?.abs()
-        val actual = candidateBaseAmount.toBigDecimalOrNull()?.abs()
+        val expected = parent.quoteAmount?.toBigDecimalOrNull()?.abs()
+        val actual = candidate.baseAmount.toBigDecimalOrNull()?.abs()
         if (expected == null || actual == null || expected.signum() <= 0 || actual.signum() <= 0) {
             return noteMatch == SyncNoteMatch.MATCH
         }

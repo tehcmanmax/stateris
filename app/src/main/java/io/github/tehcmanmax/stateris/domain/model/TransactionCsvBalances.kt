@@ -20,31 +20,38 @@ object TransactionCsvBalances {
         }
 
         for (row in rows) {
-            val base = row.baseAmount.toBigDecimalOrNull() ?: continue
-            val feeInBase = if (row.feeCurrency.equals(row.baseSymbol, ignoreCase = true)) {
-                row.feeAmount?.toBigDecimalOrNull() ?: BigDecimal.ZERO
-            } else BigDecimal.ZERO
-
-            when (row.way) {
-                TransactionWay.SELL -> add(row.baseSymbol, base.negate())
-                TransactionWay.WITHDRAW -> add(row.baseSymbol, base.add(feeInBase).negate())
-                TransactionWay.TRANSFER -> add(row.baseSymbol, feeInBase.negate())
-                TransactionWay.DIVIDEND -> Unit
-                else -> if (row.way.addsQuantity) add(row.baseSymbol, base)
-            }
-
-            if (applyQuoteMovements && row.affectsQuoteHolding) {
-                val quote = row.quoteAmount?.toBigDecimalOrNull() ?: continue
-                when (row.way) {
-                    TransactionWay.BUY -> add(row.quoteCurrency, quote.negate())
-                    TransactionWay.SELL, TransactionWay.DIVIDEND -> add(row.quoteCurrency, quote)
-                    else -> Unit
-                }
-            }
+            applyRow(row, applyQuoteMovements, ::add)
         }
         return totals.entries
             .filter { it.value.signum() != 0 }
             .sortedBy { it.key }
             .map { it.key to it.value.stripTrailingZeros() }
+    }
+
+    private fun applyRow(
+        row: ParsedCsvRow,
+        applyQuoteMovements: Boolean,
+        add: (String?, BigDecimal) -> Unit
+    ) {
+        val base = row.baseAmount.toBigDecimalOrNull() ?: return
+        val feeInBase = if (row.feeCurrency.equals(row.baseSymbol, ignoreCase = true)) {
+            row.feeAmount?.toBigDecimalOrNull() ?: BigDecimal.ZERO
+        } else BigDecimal.ZERO
+
+        when (row.way) {
+            TransactionWay.SELL -> add(row.baseSymbol, base.negate())
+            TransactionWay.WITHDRAW -> add(row.baseSymbol, base.add(feeInBase).negate())
+            TransactionWay.TRANSFER -> add(row.baseSymbol, feeInBase.negate())
+            TransactionWay.DIVIDEND -> Unit
+            else -> if (row.way.addsQuantity) add(row.baseSymbol, base)
+        }
+
+        if (!applyQuoteMovements || !row.affectsQuoteHolding) return
+        val quote = row.quoteAmount?.toBigDecimalOrNull() ?: return
+        when (row.way) {
+            TransactionWay.BUY -> add(row.quoteCurrency, quote.negate())
+            TransactionWay.SELL, TransactionWay.DIVIDEND -> add(row.quoteCurrency, quote)
+            else -> Unit
+        }
     }
 }
