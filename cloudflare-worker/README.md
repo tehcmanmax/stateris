@@ -1,14 +1,14 @@
-# Stateris Optional Edge Proxy (Cloudflare Workers)
+# Stateris edge proxy (Cloudflare Workers, optional)
 
-Stateris works **100% standalone with no backend required** (each Android device queries high-quota public APIs directly + falls back to the free GitHub Pages CDN market snapshot).
+Stateris doesn't need a backend. Each phone calls public APIs directly and falls back to the free market snapshot on GitHub Pages.
 
-If you ever want an additional ultra-fast shared edge cache (100,000 free requests/day + Cloudflare Cache API collapsing concurrent reads to ~1 upstream request per minute):
+This Worker adds a shared cache in front of those APIs if you want one. The free tier allows 100,000 requests a day, and the Cloudflare Cache API turns many simultaneous reads into about one upstream request per minute.
 
 ```bash
 cd cloudflare-worker
 npm install
 npx wrangler login
-# Optional: attach a free CoinGecko Demo key
+# Optional: add a free CoinGecko Demo key
 npx wrangler secret put COINGECKO_DEMO_KEY
 npm run deploy
 ```

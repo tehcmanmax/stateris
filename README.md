@@ -2,16 +2,16 @@
 
 # Stateris
 
-**Open-source crypto & multi-asset portfolio tracker for Android.**
+**Open-source portfolio tracker for crypto and other assets, for Android.**
 
-*Named after the ancient Greek statḗr ("balance / standard coin").*
+*The name comes from the ancient Greek statḗr, a standard coin and a unit of weight.*
 
 [![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-5B83B0?style=flat-square&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fstateris)
 [![Latest Release](https://img.shields.io/github/v/release/tehcmanmax/stateris?style=flat-square)](https://github.com/tehcmanmax/stateris/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-4FAF7A?style=flat-square)](./LICENSE)
 [![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-777?style=flat-square&logo=android&logoColor=white)](https://github.com/tehcmanmax/stateris/releases)
 
-[Landing Page](https://tehcmanmax.github.io/stateris/) · [Install with Obtainium](#easy-install-with-obtainium) · [CSV import/export](#csv-import--export) · [Wallet Tracking](#automatic-wallet-inflow-tracking-14-chains)
+[Website](https://tehcmanmax.github.io/stateris/) · [Install with Obtainium](#install-with-obtainium) · [CSV import and export](#csv-import-and-export) · [Wallet tracking](#wallet-tracking-14-chains)
 
 </div>
 
@@ -19,104 +19,108 @@
 
 ## What it does
 
-- Track crypto, stocks, ETFs, funds, commodities, forex and cash across several portfolios.
-- Add public wallet addresses (14 chains) and incoming coins are picked up automatically.
-- Import and export transactions as CSV, plus a full JSON backup.
-- WAC / FIFO / LIFO cost basis, realized and unrealized profit/loss, price alerts.
-- Everything is stored on the phone. No account, no tracking. GPL-3.0.
+- Tracks crypto, stocks, ETFs, funds, commodities, forex and cash across as many portfolios as you like.
+- Watches public wallet addresses on 14 blockchains and records incoming coins without you typing anything.
+- Imports and exports transactions as CSV, and backs everything up to one JSON file.
+- Calculates cost basis with WAC, FIFO or LIFO, shows realized and unrealized profit and loss, and sends price alerts.
+- Keeps all data on the phone. No account, no tracking. GPL-3.0.
 
 ---
 
-## Easy Install with Obtainium
+## Install with Obtainium
 
-[Obtainium](https://github.com/ImranR98/Obtainium) installs and auto-updates Stateris directly from GitHub Releases with no Play Store required. Choose any of the three methods:
+[Obtainium](https://github.com/ImranR98/Obtainium) installs Stateris from GitHub Releases and keeps it updated, without the Play Store. Pick one of three ways.
 
-### Option 1 — One-Tap Badge (Easiest)
-Tap the badge below on your Android phone (desktop visitors see Obtainium's official redirect page):
+### Option 1: one tap
+
+Tap this badge on your Android phone. On a desktop it opens Obtainium's redirect page.
 
 [![Add Stateris to Obtainium](https://img.shields.io/badge/Add_to-Obtainium-3B82F6?style=for-the-badge&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fstateris)
 
-Direct URI scheme (if pasting into Android):
+Or paste this link on the phone:
 ```text
 obtainium://add/https://github.com/tehcmanmax/stateris
 ```
 
-### Option 2 — Import Obtainium JSON Config (Pre-Configured APK Filter)
-1. Download [`obtainium/stateris-obtainium.json`](./obtainium/stateris-obtainium.json) (or from `https://tehcmanmax.github.io/stateris/obtainium.json`).
-2. Open **Obtainium → Import / Export → Obtainium Import** and select the downloaded JSON file.
+### Option 2: import the config file
 
-### Option 3 — Paste Repository URL
-1. Open **Obtainium → Add App**.
+1. Download [`obtainium/stateris-obtainium.json`](./obtainium/stateris-obtainium.json), also at `https://tehcmanmax.github.io/stateris/obtainium.json`. It already has the right APK filter.
+2. In Obtainium, open **Import / Export → Obtainium Import** and pick the file.
+
+### Option 3: paste the repository URL
+
+1. In Obtainium, open **Add App**.
 2. Paste `https://github.com/tehcmanmax/stateris` and tap **Add**.
-   Release APKs are consistently named `stateris-v<version>-universal.apk` with matching `.sha256` checksums and consistent release signing so upgrades install seamlessly.
+
+Release APKs are always named `stateris-v<version>-universal.apk`, ship with a `.sha256` checksum and use the same signing key, so updates install over the old version.
 
 ---
 
-## Core Features
+## Features
 
-- **Modern Native Android UI (Jetpack Compose + Material 3):** Obsidian Dark, **OLED Pure Black (`#000000`)**, and Light themes, edge-to-edge layout, tabular lining numerals (`tnum`), interactive touch-scrubbable charts (`1H`, `24H`, `1W`, `1M`, `3M`, `1Y`, `ALL`) with haptic feedback, and 7-day inline sparklines.
-- **Exact `BigDecimal` Ledger Engine:** Supports `BUY`, `SELL`, `DEPOSIT`, `WITHDRAW`, `TRANSFER`, `DIVIDEND`, `AIRDROP`, `STAKING`, `MINING`, `FORK`, and `OTHER` with **WAC**, **FIFO**, and **LIFO** accounting, realized & unrealized P/L, break-even price, fee audits, and **Sync Holding** cash deduction.
-- **Multi-Asset Coverage:** Cryptocurrencies (15,000+ via CoinGecko, Binance, CoinPaprika & DefiLlama contract lookup), plus Stocks, ETFs/Funds, Indices, Commodities, Forex (Yahoo Finance), and Fiat currencies (`USD`, `EUR`, `GBP`, `CHF`, `JPY`, `CAD`, `AUD`, `PLN`, `SEK`, `BRL`, `INR`, `BTC`, `ETH`).
-- **Crypto Security & Privacy Best Practices:**
-  - **Strictly Watch-Only:** Stateris never requests private keys or mnemonics and **actively blocks accidental pastes** of 12/24-word seed phrases, 64-hex private keys, and Bitcoin WIF keys.
-  - **Discreet Mode:** One-tap balance masking (`•••••`).
-  - **Screenshot & Recents Protection:** Optional `FLAG_SECURE` toggle.
-  - **Biometric / Device Lock:** Optional fingerprint, face, or PIN prompt on launch.
-  - **Scam & Dust Token Filter:** Automatically ignores phishing airdrop tokens containing URLs/claim bait and configurable micro-dust under a USD threshold.
-  - **Tx-Hash Deduplication:** Unique database index on `externalTxId` prevents duplicate wallet or CSV entries across repeated syncs.
-- **Portfolio Analytics & Alerts:** Allocation donut charts (by Asset, Asset Class, or Exchange/Wallet), diversification score (inverse HHI), stablecoin exposure, top performers, fee breakdown by currency, and background local price alerts (`Above`, `Below`, `+% 24h`, `-% 24h`).
+- **Native Android app.** Jetpack Compose and Material 3. Choose System, Dark or Light mode, seven accent colours and three dark backgrounds, including pure black for OLED screens. Numbers use tabular figures so columns line up. Charts (`1H`, `24H`, `1W`, `1M`, `3M`, `1Y`, `ALL`) respond to touch with haptic feedback, and each asset has a 7-day sparkline.
+- **Exact accounting.** Every amount is a `BigDecimal`. Transaction types are `BUY`, `SELL`, `DEPOSIT`, `WITHDRAW`, `TRANSFER`, `DIVIDEND`, `AIRDROP`, `STAKING`, `MINING`, `FORK` and `OTHER`. Stateris calculates cost basis with WAC, FIFO or LIFO, and shows realized and unrealized profit and loss, break-even price and fees. With **Sync Holding** on, a trade also subtracts the currency you paid with.
+- **Many asset types.** More than 15,000 cryptocurrencies through CoinGecko, Binance, CoinPaprika and DefiLlama contract lookup. Stocks, ETFs, funds, indices, commodities and forex through Yahoo Finance. Cash in `USD`, `EUR`, `GBP`, `CHF`, `JPY`, `CAD`, `AUD`, `PLN`, `SEK`, `BRL` and `INR`, plus `BTC` and `ETH` as base currencies.
+- **Security and privacy.**
+  - Watch-only. Stateris never asks for private keys or seed phrases, and it refuses a paste that looks like a 12- or 24-word seed phrase, a 64-character hex private key or a Bitcoin WIF key.
+  - Discreet mode hides balances (`•••••`) with one tap.
+  - An optional `FLAG_SECURE` switch blocks screenshots and hides the app in Recents.
+  - An optional lock asks for fingerprint, face or PIN at launch.
+  - A filter drops scam airdrop tokens that carry links or "claim" bait, and dust below a USD amount you set.
+  - A unique index on `externalTxId` stops the same transaction from being saved twice across wallet syncs and CSV imports.
+- **Analytics and alerts.** Allocation donuts by asset, asset class or exchange and wallet. A diversification score (inverse HHI), stablecoin share, best and worst performers and fees by currency. Price alerts run locally in the background and trigger above or below a price, or on a 24-hour move up or down.
 
 ---
 
-## Automatic Wallet Inflow Tracking (14 Chains)
+## Wallet tracking (14 chains)
 
-Add any public address under the **Wallets** tab. Stateris auto-detects the blockchain format, validates checksums (including Bitcoin Base58Check), and syncs incoming deposits and tokens automatically on a configurable background `WorkManager` schedule (`15 min` – `12 hr` or manual, optional Wi-Fi-only) with Android push notifications for newly received inflows.
+Add a public address in the **Wallets** tab. Stateris detects which blockchain it belongs to, checks the checksum (including Bitcoin Base58Check) and syncs incoming coins and tokens in the background with `WorkManager`. You choose the interval, from 15 minutes to 12 hours or manual only, optionally on Wi-Fi only. A notification tells you when something new arrives.
 
-| Blockchain | Native + Tokens | Free Keyless Provider(s) | Mode |
+| Blockchain | Native coin and tokens | Free providers, no key | Mode |
 | :--- | :--- | :--- | :--- |
-| **Bitcoin** | BTC | Mempool.space → Blockstream failover | Full UTXO tx history + mempool |
-| **Ethereum** | ETH + ERC-20 | Blockscout v2 → Routescan → PublicNode RPC | Full tx & token transfer history |
-| **Solana** | SOL + SPL | Solana Mainnet RPC → PublicNode SOL | Balance + SPL accounts + tx deltas |
-| **Optimism** | ETH + ERC-20 | Blockscout v2 (`explorer.optimism.io`) | Full tx & token transfer history |
-| **Avalanche C-Chain** | AVAX + ERC-20 | Routescan → PublicNode RPC | Full tx & token transfer history |
-| **zkSync Era** | ETH + ERC-20 | Blockscout v2 (`zksync.blockscout.com`) | Full tx & token transfer history |
-| **Base** | ETH + ERC-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Auto inflow & token watcher* |
-| **Arbitrum One** | ETH + ERC-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Auto inflow & token watcher* |
-| **Polygon PoS** | POL + ERC-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Auto inflow & token watcher* |
-| **BNB Smart Chain** | BNB + BEP-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Auto inflow & token watcher* |
-| **Litecoin** | LTC | Litecoinspace (Esplora) | Full UTXO tx history |
-| **TRON** | TRX + TRC-20 | TronGrid Public API | Balance + TRC-20 transfers |
-| **XRP Ledger** | XRP | XRPL Cluster JSON-RPC | Full payment history |
-| **Dogecoin** | DOGE | BlockCypher Public API | Balance + tx refs |
+| Bitcoin | BTC | Mempool.space, then Blockstream failover | Full UTXO history and mempool |
+| Ethereum | ETH, ERC-20 | Blockscout v2, then Routescan, then PublicNode RPC | Full transaction and token history |
+| Solana | SOL, SPL | Solana Mainnet RPC, then PublicNode SOL | Balance, SPL accounts and transaction changes |
+| Optimism | ETH, ERC-20 | Blockscout v2 (`explorer.optimism.io`) | Full transaction and token history |
+| Avalanche C-Chain | AVAX, ERC-20 | Routescan, then PublicNode RPC | Full transaction and token history |
+| zkSync Era | ETH, ERC-20 | Blockscout v2 (`zksync.blockscout.com`) | Full transaction and token history |
+| Base | ETH, ERC-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Incoming coins and tokens* |
+| Arbitrum One | ETH, ERC-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Incoming coins and tokens* |
+| Polygon PoS | POL, ERC-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Incoming coins and tokens* |
+| BNB Smart Chain | BNB, BEP-20 | PublicNode RPC (`eth_getBalance` + `eth_getLogs`) | Incoming coins and tokens* |
+| Litecoin | LTC | Litecoinspace (Esplora) | Full UTXO history |
+| TRON | TRX, TRC-20 | TronGrid Public API | Balance and TRC-20 transfers |
+| XRP Ledger | XRP | XRPL Cluster JSON-RPC | Full payment history |
+| Dogecoin | DOGE | BlockCypher Public API | Balance and transaction references |
 
-*\*Tip: Adding an optional free **Etherscan V2 API key** in **Settings → Optional API Keys & Proxy** unlocks full legacy historical transaction lists across Base, Arbitrum, Polygon, and BNB Smart Chain as well.*
+*\*An optional free Etherscan V2 API key in **Settings → Optional API Keys & Proxy** also loads the full transaction history on Base, Arbitrum, Polygon and BNB Smart Chain.*
 
 ---
 
-## CSV Import & Export
+## CSV import and export
 
 Open **Settings → CSV Import / Export & Backup** (or tap **CSV** on the Portfolio screen).
 
-- **Import CSV:** pick a file with Android's file picker (no storage permission needed).
-  - Comma, semicolon or tab separated; US or European decimals; ISO 8601, RFC 2822 and `yyyy-MM-dd HH:mm:ss±hh:mm` dates.
-  - Instruction rows above the header are skipped. Names like `SOL (Solana)` are understood.
-  - A preview shows detected assets, warnings, duplicates, and **how much each balance will change** before anything is saved.
-  - Rows with an unknown transaction type are skipped with a warning (they are never counted as purchases).
-  - For trades paid in another currency (e.g. ETH bought with BTC), the paid currency is subtracted too. A `Sync Base Holding` column, if present, decides this per row.
-- **Export transactions CSV:**
+- **Import CSV.** Pick a file with Android's file picker. Stateris doesn't need storage permission.
+  - Columns can be separated by commas, semicolons or tabs. US and European decimals both work, and so do ISO 8601, RFC 2822 and `yyyy-MM-dd HH:mm:ss±hh:mm` dates.
+  - Stateris skips instruction rows above the header and understands names like `SOL (Solana)`.
+  - Before saving anything, a preview lists the assets it found, warnings, duplicates and how much each balance will change.
+  - Rows with an unknown transaction type get a warning and are skipped. Stateris never counts them as purchases.
+  - When a trade is paid in another currency, for example ETH bought with BTC, Stateris subtracts the BTC too. If the file has a `Sync Base Holding` column, that column decides row by row.
+- **Export transactions as CSV** with these columns:
   ```csv
   Date,Way,Base amount,Base currency (name),Base type,Quote amount,Quote currency (name),Exchange,Sent/Received from,Sent to,Fee amount,Fee currency (name),Broker,Notes,Sync Base Holding
   ```
-- **Export holdings CSV:** quantity, average buy price, current price, cost basis, profit/loss and allocation per asset.
-- **Full JSON backup & restore:** portfolios, custom assets, transactions, wallets, alerts and watchlist in one file.
-- **Automatic backups:** daily, weekly or monthly JSON backups to a folder you choose (e.g. one synced by your cloud app), keeping the newest 5, 10 or 30.
-- Sample file: [`samples/sample-import.csv`](./samples/sample-import.csv).
+- **Export holdings as CSV.** One row per asset with quantity, average buy price, current price, cost basis, profit and loss, and allocation.
+- **Back up and restore as JSON.** One file holds portfolios, custom assets, transactions, wallets, alerts and the watchlist.
+- **Automatic backups.** Stateris writes the JSON backup daily, weekly or monthly to a folder you choose, such as one your cloud app syncs, and keeps the newest 5, 10 or 30.
+- Sample file to try: [`samples/sample-import.csv`](./samples/sample-import.csv).
 
 ---
 
-## Free Hosting & Maximum Quota Architecture
+## Hosting for $0 a month
 
-Stateris is deliberately engineered so hosting costs **$0/month** while scaling smoothly to **tens of thousands of users**:
+I built Stateris so it needs no paid server, even with a lot of users.
 
 ```mermaid
 flowchart LR
@@ -131,18 +135,19 @@ flowchart LR
     Actions["GitHub Actions\n(Hourly Cron)"] --> Pages
 ```
 
-1. **Local-First User Data:** All portfolios, transactions, and alerts live exclusively in on-device Room/SQLite — zero database hosting costs and zero central server bottleneck.
-2. **Client-Distributed API Quotas:** Every user's phone queries high-quota keyless public APIs directly (`data-api.binance.vision`, `coins.llama.fi`, `api.frankfurter.dev`, `publicnode.com`, `mempool.space`, `eth.blockscout.com`), meaning total effective quota **scales linearly with your user count** instead of exhausting one shared server key.
-3. **Aggressive Request Efficiency:** Single batched HTTP requests (up to 80 Binance tickers or 60 DefiLlama tokens per call), 24 MB OkHttp disk cache, Room historical chart TTL caching, and smart exponential backoff.
-4. **Free GitHub Pages CDN Fallback:** `.github/workflows/pages.yml` refreshes `docs/data/market-snapshot.json` hourly and publishes it via GitHub Pages (Fastly global CDN) at `https://tehcmanmax.github.io/stateris/data/market-snapshot.json` — absorbing massive traffic if any upstream API throttles.
-5. **Optional Cloudflare Worker Edge Proxy:** Ready-to-deploy worker in [`cloudflare-worker/`](./cloudflare-worker/) (100,000 free requests/day + Cloudflare Cache API).
-6. **Free Release Distribution:** Signed universal APKs hosted on GitHub Releases with automated CI/CD builds (`.github/workflows/release.yml`).
+
+1. **Your data stays on your phone.** Portfolios, transactions and alerts live only in the app's Room (SQLite) database. There's no central database to pay for or to fall over.
+2. **Each phone uses its own API quota.** The app calls public APIs that need no key, such as `data-api.binance.vision`, `coins.llama.fi`, `api.frankfurter.dev`, `publicnode.com`, `mempool.space` and `eth.blockscout.com`. Rate limits apply per phone, so more users don't use up a shared key.
+3. **Few requests.** One HTTP call fetches up to 80 Binance tickers or 60 DefiLlama tokens. A 24 MB OkHttp disk cache, cached chart history in Room and exponential backoff keep the count down.
+4. **A fallback on GitHub Pages.** `.github/workflows/pages.yml` rebuilds `docs/data/market-snapshot.json` every hour and publishes it through GitHub Pages at `https://tehcmanmax.github.io/stateris/data/market-snapshot.json`. The app falls back to it when an upstream API throttles requests.
+5. **An optional Cloudflare Worker.** [`cloudflare-worker/`](./cloudflare-worker/) holds a proxy you can deploy on the free tier (100,000 requests a day, with the Cloudflare Cache API).
+6. **Free releases.** GitHub Actions builds the signed universal APKs (`.github/workflows/release.yml`) and GitHub Releases hosts them.
 
 ---
 
-## Building from Source
+## Build from source
 
-Requirements: **JDK 21** and Android SDK (`compileSdk 37.2`).
+You need JDK 21 and the Android SDK (`compileSdk 37.2`).
 
 ```bash
 git clone https://github.com/tehcmanmax/stateris.git
@@ -151,10 +156,10 @@ cd stateris
 # Run unit tests
 ./gradlew testDebugUnitTest
 
-# Build debug APK
+# Build a debug APK
 ./gradlew assembleDebug
 
-# Build signed release APK (provide keystore env vars or local.properties)
+# Build a signed release APK (set the keystore variables or use local.properties)
 export STATERIS_KEYSTORE_PATH=/path/to/stateris-release.keystore
 export STATERIS_KEYSTORE_PASSWORD=***
 export STATERIS_KEY_ALIAS=stateris
@@ -166,4 +171,4 @@ export STATERIS_KEY_PASSWORD=***
 
 ## License
 
-Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](./LICENSE).
+GNU General Public License v3.0 (GPL-3.0). See [`LICENSE`](./LICENSE).

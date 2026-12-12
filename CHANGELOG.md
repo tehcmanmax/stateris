@@ -1,13 +1,13 @@
 # Changelog
 
-All notable changes to **Stateris** are documented here.
+Every release of Stateris and what changed in it.
 
 ## [1.0.5] - 2026-12-07
 
 ### Fixed
 - CSV imports no longer double-count quote-currency movements when a trade row has `Sync Base Holding = true` (or a crypto-for-crypto pair without a sync column) and its companion counter-leg row is already present in the file, including on Stateris CSV export/re-import round-trips.
-- Existing ledgers affected by earlier imports automatically remove redundant auto-generated `"Synced holding from …"` rows on startup and after JSON backup restore, while leaving legitimate synced trades untouched.
-- CSV import preview balance changes now update live when toggling "Skip duplicate transactions" or "Also move the paid currency".
+- Ledgers hit by earlier imports clean themselves up. On startup and after a JSON restore, Stateris removes the redundant auto-generated `"Synced holding from …"` rows and leaves real synced trades alone.
+- The balance changes in the CSV import preview update as soon as you toggle "Skip duplicate transactions" or "Also move the paid currency".
 
 ## [1.0.4] - 2026-12-07
 
@@ -21,9 +21,9 @@ All notable changes to **Stateris** are documented here.
 
 ### Changed
 - Dark themes have clearly separated background, card and control tones, brighter secondary text and visible borders.
-- Switches were nearly invisible when off; they now have a visible thumb, track and outline in every theme.
+- Switches were nearly invisible when off. They now show a thumb, track and outline in every theme.
 - Filter chips, time-range selectors and the bottom navigation use a filled selected state instead of a faint tint.
-- Accent-coloured buttons pick a readable text colour for each accent; income entries use a theme colour.
+- Accent-coloured buttons pick a readable text colour for each accent, and income entries use a theme colour.
 
 ## [1.0.2] - 2026-12-07
 
@@ -41,7 +41,7 @@ All notable changes to **Stateris** are documented here.
 ## [1.0.1] - 2026-12-07
 
 ### Fixed
-- Crash ("FOREIGN KEY constraint failed") after importing a CSV or loading sample data. Price refreshes replaced asset rows by deleting and re-inserting them, which broke rows that transactions point to. Assets are now updated in place.
+- Crash ("FOREIGN KEY constraint failed") after importing a CSV or loading sample data. Price refreshes deleted and re-inserted asset rows, which broke the transactions pointing at them. Stateris now updates assets in place.
 - CSV import overstating crypto balances:
   - The currency paid in a trade (e.g. BTC spent on ETH) is now subtracted. A `Sync Base Holding` column, if present, still decides per row.
   - Unknown transaction types are skipped with a warning instead of being counted as additions.
@@ -52,18 +52,18 @@ All notable changes to **Stateris** are documented here.
 ### Changed
 - Import preview shows how much each balance will change.
 - Plainer design: neutral colours, smaller corner radii, no gradients, less marketing text.
-- CSV import/export described generically; no references to other apps.
+- The app describes CSV import and export in general terms and no longer names other apps.
 
 ## [1.0.0] - 2026-12-07
 
 ### Added
-- Native Android app built with Kotlin, Jetpack Compose, and Material 3 (Obsidian Dark, OLED Pure Black, and Light themes).
-- Unlimited portfolios, unlimited tracked assets (crypto, stocks, ETFs/funds, indices, commodities, forex, fiat, and custom/contract tokens).
-- Exact `BigDecimal` accounting engine supporting **WAC**, **FIFO**, and **LIFO** cost-basis methods, realized/unrealized P/L, break-even price, dividends/staking/airdrops, fees, and Delta-style quote cash holding sync.
-- Interactive touch-scrubbable portfolio and asset price charts (`1H`, `24H`, `1W`, `1M`, `3M`, `1Y`, `ALL`) with inline 7-day sparklines.
-- Full **Delta Investment Tracker-compatible CSV import & export** (RFC 4180 parser, auto-skipping template instructions, duplicate detection, Holdings Snapshot CSV, sample template, plus Full JSON Backup & Restore).
-- Watch-only automatic on-chain wallet tracking & inflow/outflow detection across **14 blockchains** (Bitcoin, Ethereum, Solana, Base, Arbitrum, Optimism, Polygon, BNB Smart Chain, Avalanche C-Chain, zkSync Era, Litecoin, TRON, XRP Ledger, Dogecoin) with background WorkManager notifications, spam/phishing token filter, dust filter, and seed-phrase/private-key paste protection.
-- Portfolio Analytics: interactive Donut Allocation (by asset, class, exchange/wallet), diversification score, stablecoin ratio, fee breakdown, top gainers/losers, and unlimited local Price Alerts.
-- Security & privacy: Discreet balance masking, optional `FLAG_SECURE` screenshot blocking, optional Biometric / device credential lock.
-- Zero-cost high-quota market data failover stack (Binance Data API, DefiLlama, CoinGecko, CoinPaprika, Yahoo Finance, Frankfurter ECB, GitHub Pages Fastly CDN snapshot, plus optional Cloudflare Worker edge proxy).
-- 1-click **Obtainium** install deep link, downloadable JSON config, and automated GitHub Actions CI/CD release pipeline.
+- Native Android app in Kotlin, Jetpack Compose and Material 3, with Obsidian Dark, OLED Pure Black and Light themes.
+- Unlimited portfolios and tracked assets: crypto, stocks, ETFs and funds, indices, commodities, forex, fiat, and custom or contract tokens.
+- `BigDecimal` accounting with WAC, FIFO and LIFO cost basis, realized and unrealized P/L, break-even price, dividends, staking, airdrops, fees, and Delta-style syncing of the quote currency holding.
+- Portfolio and asset price charts you can scrub with a finger (`1H`, `24H`, `1W`, `1M`, `3M`, `1Y`, `ALL`), plus 7-day sparklines.
+- CSV import and export compatible with Delta Investment Tracker. RFC 4180 parser, skips template instructions, detects duplicates, exports a holdings snapshot, includes a sample file. Full JSON backup and restore.
+- Watch-only wallet tracking that detects incoming and outgoing transfers on 14 blockchains: Bitcoin, Ethereum, Solana, Base, Arbitrum, Optimism, Polygon, BNB Smart Chain, Avalanche C-Chain, zkSync Era, Litecoin, TRON, XRP Ledger and Dogecoin. Background sync with notifications, a spam and phishing token filter, a dust filter, and a block on pasting seed phrases or private keys.
+- Analytics: allocation donut by asset, class or exchange and wallet, diversification score, stablecoin share, fees, top gainers and losers, and unlimited local price alerts.
+- Privacy: discreet mode that hides balances, optional `FLAG_SECURE` screenshot blocking, and an optional biometric or device-credential lock.
+- Free market data with fallbacks: Binance Data API, DefiLlama, CoinGecko, CoinPaprika, Yahoo Finance, Frankfurter (ECB rates), an hourly snapshot on GitHub Pages and an optional Cloudflare Worker proxy.
+- One-tap Obtainium install link, a downloadable Obtainium config and a GitHub Actions pipeline that builds releases.
