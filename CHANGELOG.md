@@ -12,7 +12,7 @@ Every release of Stateris and what changed in it.
 ## [1.0.4] - 2026-12-07
 
 ### Added
-- Automatic backups (Settings → Automatic Backups): writes the full JSON backup Daily, Weekly or Monthly to a folder you choose, keeps the newest 5, 10 or 30, and shows when the last backup ran or why it failed. "Back up now" runs one immediately. Restore as before from CSV Import / Export & Backup.
+- Automatic backups, under Automatic Backups in Settings. Stateris writes the full JSON backup daily, weekly or monthly to a folder you choose and keeps the newest 5, 10 or 30. It shows when the last backup ran or why it failed. "Back up now" runs a backup at once. You restore a backup as before, from CSV Import / Export & Backup.
 
 ## [1.0.3] - 2026-12-07
 
@@ -20,7 +20,7 @@ Every release of Stateris and what changed in it.
 - Appearance settings: Mode (System / Dark / Light), seven accent colours (Cobalt, Emerald, Gold, Violet, Rose, Teal, Graphite) and three dark backgrounds (Graphite, Midnight, Pure black). Changes apply instantly. The old "OLED Pure Black" switch carries over as the Pure black background.
 
 ### Changed
-- Dark themes have clearly separated background, card and control tones, brighter secondary text and visible borders.
+- Dark themes use distinct tones for the background, cards and controls, brighter secondary text and visible borders.
 - Switches were nearly invisible when off. They now show a thumb, track and outline in every theme.
 - Filter chips, time-range selectors and the bottom navigation use a filled selected state instead of a faint tint.
 - Accent-coloured buttons pick a readable text colour for each accent, and income entries use a theme colour.
@@ -28,11 +28,11 @@ Every release of Stateris and what changed in it.
 ## [1.0.2] - 2026-12-07
 
 ### Fixed
-- Holdings with no live price (e.g. gold imported as `GOLD (Gold (non expiry))`) were valued at $0, left out of the portfolio total and shown as a -100% loss.
+- Holdings with no live price, for example gold imported as `GOLD (Gold (non expiry))`, were valued at $0, left out of the portfolio total and shown as a -100% loss.
   - Currency names with nested brackets are now split correctly (`GOLD` / `Gold (non expiry)`). Assets already imported with the broken symbol are repaired on the next price refresh.
-  - Commodities map to real Yahoo tickers (gold → `GC=F`, silver → `SI=F`, etc.) instead of the bare symbol (`GOLD` on Yahoo is Barrick Gold stock). Forex pairs map to `EURUSD=X` style tickers.
+  - Commodities map to real Yahoo tickers, such as `GC=F` for gold and `SI=F` for silver, instead of the bare symbol. On Yahoo, `GOLD` is Barrick Gold stock. Forex pairs map to `EURUSD=X` style tickers.
   - Crypto imported under a symbol that Binance does not list gets its CoinGecko id looked up once, so it is priced too.
-  - If a holding still has no live quote, it is valued at its last trade price (marked "last trade") instead of $0.
+  - If a holding still has no live quote, Stateris values it at its last trade price, marked "last trade", instead of $0.
 - Re-importing a CSV that was imported with an older version still detects the duplicates.
 
 ### Changed
@@ -43,7 +43,7 @@ Every release of Stateris and what changed in it.
 ### Fixed
 - Crash ("FOREIGN KEY constraint failed") after importing a CSV or loading sample data. Price refreshes deleted and re-inserted asset rows, which broke the transactions pointing at them. Stateris now updates assets in place.
 - CSV import overstating crypto balances:
-  - The currency paid in a trade (e.g. BTC spent on ETH) is now subtracted. A `Sync Base Holding` column, if present, still decides per row.
+  - Stateris now subtracts the currency paid in a trade, for example the BTC spent on ETH. A `Sync Base Holding` column, if present, still decides per row.
   - Unknown transaction types are skipped with a warning instead of being counted as additions.
   - Negative amounts on incoming types are treated as outflows.
 - Dates like `2023-06-01 19:31:54-04:00` are accepted; dates without a timezone use the phone's local time.
@@ -59,7 +59,7 @@ Every release of Stateris and what changed in it.
 ### Added
 - Native Android app in Kotlin, Jetpack Compose and Material 3, with Obsidian Dark, OLED Pure Black and Light themes.
 - Unlimited portfolios and tracked assets: crypto, stocks, ETFs and funds, indices, commodities, forex, fiat, and custom or contract tokens.
-- `BigDecimal` accounting with WAC, FIFO and LIFO cost basis, realized and unrealized P/L, break-even price, dividends, staking, airdrops, fees, and Delta-style syncing of the quote currency holding.
+- `BigDecimal` accounting with WAC, FIFO and LIFO cost basis, realized and unrealized profit and loss, break-even price, dividends, staking, airdrops, fees, and Delta-style syncing of the quote currency holding.
 - Portfolio and asset price charts you can scrub with a finger (`1H`, `24H`, `1W`, `1M`, `3M`, `1Y`, `ALL`), plus 7-day sparklines.
 - CSV import and export compatible with Delta Investment Tracker. RFC 4180 parser, skips template instructions, detects duplicates, exports a holdings snapshot, includes a sample file. Full JSON backup and restore.
 - Watch-only wallet tracking that detects incoming and outgoing transfers on 14 blockchains: Bitcoin, Ethereum, Solana, Base, Arbitrum, Optimism, Polygon, BNB Smart Chain, Avalanche C-Chain, zkSync Era, Litecoin, TRON, XRP Ledger and Dogecoin. Background sync with notifications, a spam and phishing token filter, a dust filter, and a block on pasting seed phrases or private keys.
