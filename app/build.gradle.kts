@@ -1,3 +1,4 @@
+import java.io.StringReader
 import java.util.Properties
 
 plugins {
@@ -7,13 +8,16 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val localPropsText = providers.fileContents(
+    rootProject.layout.projectDirectory.file("local.properties")
+).asText.orNull
 val localProps = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.exists()) file.inputStream().use(::load)
+    if (!localPropsText.isNullOrBlank()) load(StringReader(localPropsText))
 }
 
 fun signingProp(envKey: String, propKey: String): String? =
-    System.getenv(envKey)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+    providers.environmentVariable(envKey).orNull?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "io.github.tehcmanmax.stateris"
