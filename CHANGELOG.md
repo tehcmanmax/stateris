@@ -2,6 +2,29 @@
 
 Every release of Stateris and what changed in it.
 
+## [1.0.6] - 2026-12-21
+
+### Added
+- Undo snackbar when deleting a transaction, restoring both the transaction and any synced quote-currency leg.
+- SHA-256 integrity checksums and schema-version checks on JSON backups, while staying compatible with older backup files.
+- TalkBack descriptions for masked balances and gain or loss badges.
+
+### Changed
+- Currency conversions and 24-hour portfolio changes run in `BigDecimal`, allocation percentages sum to 100% with the Largest Remainder method, and tiny dust remainders after full sells clamp to zero.
+- Portfolio and analytics calculations run on a background dispatcher instead of the main thread.
+- Biometric lock shows the lock screen immediately on startup without flashing balances, keeps lock state across screen rotation, and re-locks after 15 seconds in the background.
+- Android cloud backups and device transfers exclude Stateris data, including Room WAL and SHM files, and notifications mask amounts while discreet mode or app lock is active.
+- Watch-only wallet validation also blocks extended private keys (`xprv`, `yprv`, `zprv`) and Solana JSON keypairs.
+- CSV export neutralizes spreadsheet formula cells and strips the guard cleanly on re-import.
+
+### Fixed
+- Editing a non-Bitcoin transaction no longer risks overwriting its asset with Bitcoin.
+- Double-tapping Save in the transaction form no longer inserts duplicate rows, and the date picker no longer shifts dates west of UTC.
+- European decimal inputs (such as `1.234,56`) parse accurately, crypto-quoted pairs keep 8 decimal places in the add-transaction form, and formatted zero values no longer show a minus sign.
+- Restoring a JSON backup preserves wallet links (`walletId` and `externalId`) and deduplicates price alerts.
+- Non-USD Yahoo Finance quotes and historical charts convert to USD instead of mixing currencies.
+- EVM, TRON, and Solana wallet sync no longer creates duplicate transfers when pagination shifts or logs zero-balance ERC-20 withdrawals.
+
 ## [1.0.5] - 2026-12-07
 
 ### Fixed
