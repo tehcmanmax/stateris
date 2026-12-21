@@ -426,9 +426,11 @@ fun SettingsScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    dust.replace(",", ".").toDoubleOrNull()?.let { v ->
-                        scope.launch { repo.prefs.setDustFilterUsd(v) }
-                    }
+                    dust.trim().replace(",", ".").toDoubleOrNull()
+                        ?.takeIf { it.isFinite() && it >= 0.0 }
+                        ?.let { v ->
+                            scope.launch { repo.prefs.setDustFilterUsd(v) }
+                        }
                     showDustDialog = false
                 }) { Text("Save") }
             },

@@ -183,7 +183,7 @@ fun StaterisNavHost(repo: StaterisRepository) {
                 route = "asset/{assetId}",
                 arguments = listOf(navArgument("assetId") { type = NavType.StringType })
             ) { entry ->
-                val rawId = Uri.decode(entry.arguments?.getString("assetId").orEmpty())
+                val rawId = entry.arguments?.getString("assetId").orEmpty()
                 val factory = remember(rawId, repo) {
                     object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")
@@ -207,7 +207,7 @@ fun StaterisNavHost(repo: StaterisRepository) {
                     navArgument("editId") { type = NavType.LongType; defaultValue = -1L }
                 )
             ) { entry ->
-                val aid = Uri.decode(entry.arguments?.getString("assetId").orEmpty()).takeIf { it.isNotBlank() }
+                val aid = entry.arguments?.getString("assetId").orEmpty().takeIf { it.isNotBlank() }
                 val w = TransactionWay.parse(entry.arguments?.getString("way"))
                 val eid = entry.arguments?.getLong("editId")?.takeIf { it > 0L }
                 AddTransactionScreen(

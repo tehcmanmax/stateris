@@ -6,8 +6,11 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import io.github.tehcmanmax.stateris.data.preferences.UserPreferencesRepository
 import io.github.tehcmanmax.stateris.data.repository.StaterisRepository
+import io.github.tehcmanmax.stateris.domain.model.BackupIntegrity
+import io.github.tehcmanmax.stateris.domain.model.BackupPayload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -21,6 +24,7 @@ object AutoBackupWriter {
     const val FILE_PREFIX = "stateris-auto-backup-"
     private const val MIME_JSON = "application/json"
     private val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
+    private val backupJson = Json { ignoreUnknownKeys = true }
 
     /** Flags to request from the folder picker and to persist. */
     const val TREE_PERMISSION_FLAGS =
@@ -66,6 +70,7 @@ object AutoBackupWriter {
             }
             val treeUri = Uri.parse(p.autoBackupFolderUri)
             val json = repo.exportFullJsonBackup()
+            validateBackupJson(json)
             val name = "$FILE_PREFIX${LocalDateTime.now().format(stamp)}.json"
             writeFile(context, treeUri, name, json)
             prune(context, treeUri, p.autoBackupKeepCount)
@@ -81,13 +86,26 @@ object AutoBackupWriter {
     private fun parentDocument(treeUri: Uri): Uri =
         DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
 
+    private fun validateBackupJson(content: String) {
+        check(content.isNotBlank()) { "Backup JSON is empty." }
+        val payload = backupJson.decodeFromString(BackupPayload.serializer(), content)
+        BackupIntegrity.verify(payload)
+    }
+
     private fun writeFile(context: Context, treeUri: Uri, name: String, content: String) {
+        validateBackupJson(content)
         val resolver = context.contentResolver
         val doc = DocumentsContract.createDocument(resolver, parentDocument(treeUri), MIME_JSON, name)
             ?: error("Could not create $name in the backup folder.")
         try {
-            resolver.openOutputStream(doc, "wt")?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                ?: error("Could not open $name for writing.")
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            resolver.openOutputStream(doc, "wt")?.use { out ->
+                out.write(bytes)
+                out.flush()
+            } ?: error("Could not open $name for writing.")
+            val written = resolver.openInputStream(doc)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                ?: error("Could not verify $name after writing.")
+            validateBackupJson(written)
         } catch (t: Throwable) {
             // Don't leave an empty or partial file behind that pruning would count as a backup.
             runCatching { DocumentsContract.deleteDocument(resolver, doc) }

@@ -9,6 +9,8 @@ import io.github.tehcmanmax.stateris.di.AppContainer
 import io.github.tehcmanmax.stateris.worker.AutoBackupWorker
 import io.github.tehcmanmax.stateris.worker.NotificationHelper
 import io.github.tehcmanmax.stateris.worker.WalletAndAlertSyncWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +21,9 @@ class StaterisApplication : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -27,11 +31,17 @@ class StaterisApplication : Application(), SingletonImageLoader.Factory {
         NotificationHelper.createChannels(this)
 
         appScope.launch {
-            container.repository.ensureSeeded()
-            val p = container.preferences.current()
-            WalletAndAlertSyncWorker.schedule(this@StaterisApplication, p.syncInterval, p.syncWifiOnly)
-            AutoBackupWorker.schedule(this@StaterisApplication, p.autoBackupFrequency, p.autoBackupFolderUri)
-            runCatching { container.repository.refreshMarketCatalog(force = false) }
+            try {
+                container.repository.ensureSeeded()
+                val p = container.preferences.current()
+                WalletAndAlertSyncWorker.schedule(this@StaterisApplication, p.syncInterval, p.syncWifiOnly)
+                AutoBackupWorker.schedule(this@StaterisApplication, p.autoBackupFrequency, p.autoBackupFolderUri)
+                runCatching { container.repository.refreshMarketCatalog(force = false) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Prevent startup DataStore/Room errors from crashing the process
+            }
         }
     }
 

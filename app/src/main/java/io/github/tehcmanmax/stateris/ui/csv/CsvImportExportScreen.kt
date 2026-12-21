@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,7 +95,8 @@ fun CsvImportExportScreen(
     var applyQuoteMovements by remember { mutableStateOf(true) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
-    var pendingExportText by remember { mutableStateOf<String?>(null) }
+    var pendingExportKind by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportPortfolioId by rememberSaveable { mutableLongStateOf(0L) }
 
     LaunchedEffect(portfolios, prefs.selectedPortfolioId) {
         // Also re-pick when the remembered portfolio no longer exists (e.g. after clearing data).
@@ -168,11 +170,17 @@ fun CsvImportExportScreen(
     }
 
     val saveFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        val content = pendingExportText ?: return@rememberLauncherForActivityResult
-        pendingExportText = null
-        if (uri == null) return@rememberLauncherForActivityResult
+        val kind = pendingExportKind
+        val portfolioId = pendingExportPortfolioId
+        pendingExportKind = null
+        if (uri == null || kind == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
+                val content = when (kind) {
+                    "transactions_csv" -> repo.exportTransactionsCsv(portfolioId)
+                    "holdings_csv" -> repo.exportHoldingsCsv(portfolioId)
+                    else -> return@launch
+                }
                 writeUriText(uri, content)
                 statusMessage = "Saved ${queryFileName(uri)} successfully."
                 statusIsError = false
@@ -184,11 +192,12 @@ fun CsvImportExportScreen(
     }
 
     val saveJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val content = pendingExportText ?: return@rememberLauncherForActivityResult
-        pendingExportText = null
-        if (uri == null) return@rememberLauncherForActivityResult
+        val kind = pendingExportKind
+        pendingExportKind = null
+        if (uri == null || kind != "full_json") return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
+                val content = repo.exportFullJsonBackup()
                 writeUriText(uri, content)
                 statusMessage = "Saved full JSON backup successfully."
                 statusIsError = false
@@ -456,10 +465,9 @@ fun CsvImportExportScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            scope.launch {
-                                pendingExportText = repo.exportTransactionsCsv(prefs.selectedPortfolioId)
-                                saveFileLauncher.launch("stateris-transactions-$today.csv")
-                            }
+                            pendingExportKind = "transactions_csv"
+                            pendingExportPortfolioId = prefs.selectedPortfolioId
+                            saveFileLauncher.launch("stateris-transactions-$today.csv")
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
@@ -497,10 +505,9 @@ fun CsvImportExportScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            scope.launch {
-                                pendingExportText = repo.exportHoldingsCsv(prefs.selectedPortfolioId)
-                                saveFileLauncher.launch("stateris-holdings-$today.csv")
-                            }
+                            pendingExportKind = "holdings_csv"
+                            pendingExportPortfolioId = prefs.selectedPortfolioId
+                            saveFileLauncher.launch("stateris-holdings-$today.csv")
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
@@ -532,10 +539,8 @@ fun CsvImportExportScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = {
-                            scope.launch {
-                                pendingExportText = repo.exportFullJsonBackup()
-                                saveJsonLauncher.launch("stateris-backup-$today.json")
-                            }
+                            pendingExportKind = "full_json"
+                            saveJsonLauncher.launch("stateris-backup-$today.json")
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)

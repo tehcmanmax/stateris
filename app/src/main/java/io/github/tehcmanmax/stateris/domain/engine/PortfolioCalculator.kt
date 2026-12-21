@@ -28,6 +28,9 @@ object PortfolioCalculator {
 
     private val MC = MathContext.DECIMAL128
     private val EPSILON = BigDecimal("0.0000000001")
+    private val DUST_EPSILON = BigDecimal("0.000000000001")
+    private val HUNDRED = BigDecimal("100")
+    private val MIN_24H_FACTOR = BigDecimal("0.0001")
 
     private val STABLECOIN_SYMBOLS = setOf(
         "USDT", "USDC", "DAI", "BUSD", "TUSD", "FDUSD", "USDE", "USDD",
@@ -68,10 +71,11 @@ object PortfolioCalculator {
         var totalIncomeUsd = BigDecimal.ZERO
         var totalFeesUsd = BigDecimal.ZERO
         var totalNetInvestedUsd = BigDecimal.ZERO
+        var totalOversellCount = 0
 
         for ((assetId, txs) in byAsset) {
             val asset = assetsById[assetId] ?: continue
-            val livePriceUsd = BigDecimal.valueOf(asset.currentPriceUsd.coerceAtLeast(0.0))
+            val livePriceUsd = BigDecimal.valueOf(NumberFormatter.safeDouble(asset.currentPriceUsd).coerceAtLeast(0.0))
             var lastTradeUnitUsd = BigDecimal.ZERO
 
             val lots = ArrayDeque<Lot>()
@@ -83,6 +87,7 @@ object PortfolioCalculator {
             var totalBoughtQty = BigDecimal.ZERO
             var totalSoldQty = BigDecimal.ZERO
             var assetNetInvested = BigDecimal.ZERO
+            var assetOversellCount = 0
             val sourceCounts = mutableMapOf<String, Int>()
 
             for (tx in txs) {
@@ -170,7 +175,14 @@ object PortfolioCalculator {
                         totalSoldQty = totalSoldQty.add(qty, MC)
                         assetNetInvested = assetNetInvested.subtract(netProceeds, MC)
 
-                        val costRemoved = removeQuantity(method, qty, lots, wacQty, wacCostUsd) { newQty, newCost ->
+                        val costRemoved = removeQuantity(
+                            method = method,
+                            qtyToRemove = qty,
+                            lots = lots,
+                            wacQty = wacQty,
+                            wacCostUsd = wacCostUsd,
+                            onOversell = { assetOversellCount++ }
+                        ) { newQty, newCost ->
                             wacQty = newQty
                             wacCostUsd = newCost
                         }
@@ -181,13 +193,21 @@ object PortfolioCalculator {
                         val removeQty = qty.add(feeInBaseQty, MC)
                         if (removeQty <= EPSILON) continue
                         totalSoldQty = totalSoldQty.add(removeQty, MC)
-                        val costRemoved = removeQuantity(method, removeQty, lots, wacQty, wacCostUsd) { newQty, newCost ->
+                        val costRemoved = removeQuantity(
+                            method = method,
+                            qtyToRemove = removeQty,
+                            lots = lots,
+                            wacQty = wacQty,
+                            wacCostUsd = wacCostUsd,
+                            onOversell = { assetOversellCount++ }
+                        ) { newQty, newCost ->
                             wacQty = newQty
                             wacCostUsd = newCost
                         }
                         // If user entered proceeds on withdraw, track difference; otherwise reduce basis neutrally
                         if (txTotalUsd > BigDecimal.ZERO) {
-                            realizedUsd = realizedUsd.add(txTotalUsd.subtract(feeUsd, MC).subtract(costRemoved, MC), MC)
+                            val netProceeds = if (feeInBaseQty > BigDecimal.ZERO) txTotalUsd else txTotalUsd.subtract(feeUsd, MC)
+                            realizedUsd = realizedUsd.add(netProceeds.subtract(costRemoved, MC), MC)
                         }
                         assetNetInvested = assetNetInvested.subtract(costRemoved, MC)
                     }
@@ -195,7 +215,14 @@ object PortfolioCalculator {
                     TransactionWay.TRANSFER -> {
                         // Internal transfer: quantity stays constant except any network fee paid in the base asset
                         if (feeInBaseQty > EPSILON) {
-                            removeQuantity(method, feeInBaseQty, lots, wacQty, wacCostUsd) { newQty, newCost ->
+                            removeQuantity(
+                                method = method,
+                                qtyToRemove = feeInBaseQty,
+                                lots = lots,
+                                wacQty = wacQty,
+                                wacCostUsd = wacCostUsd,
+                                onOversell = { assetOversellCount++ }
+                            ) { newQty, newCost ->
                                 wacQty = newQty
                                 wacCostUsd = newCost
                             }
@@ -221,8 +248,8 @@ object PortfolioCalculator {
                 lots.fold(BigDecimal.ZERO) { acc, l -> acc.add(l.quantity.multiply(l.unitCostUsd, MC), MC) }.coerceAtLeastZero()
             }
 
-            val cleanQty = if (remainingQty <= EPSILON) BigDecimal.ZERO else remainingQty
-            val cleanCost = if (cleanQty == BigDecimal.ZERO) BigDecimal.ZERO else remainingCostUsd
+            val cleanQty = if (remainingQty.abs() < DUST_EPSILON || remainingQty <= EPSILON) BigDecimal.ZERO else remainingQty
+            val cleanCost = if (cleanQty.signum() == 0 || remainingCostUsd.abs() < DUST_EPSILON) BigDecimal.ZERO else remainingCostUsd
             val avgBuyPrice = if (cleanQty > EPSILON) cleanCost.divide(cleanQty, MC) else BigDecimal.ZERO
             // No live quote (unknown ticker, feed outage, manual asset without a price): value the position at the
             // last trade price instead of $0, so it still counts toward totals and does not show a -100% loss.
@@ -239,13 +266,14 @@ object PortfolioCalculator {
                 unrealizedUsd.divide(cleanCost, MC).toDouble() * 100.0
             } else 0.0
 
-            val change24hPct = if (isPriceEstimated) 0.0 else asset.change24hPct
-            val prevValue24h = if (1.0 + change24hPct / 100.0 > 0.0001) {
-                marketValueUsd.toDouble() / (1.0 + change24hPct / 100.0)
+            val change24hPct = if (isPriceEstimated || !asset.change24hPct.isFinite()) 0.0 else asset.change24hPct
+            val factor24h = BigDecimal.ONE.add(BigDecimal.valueOf(change24hPct).divide(HUNDRED, MC), MC)
+            val prevValue24h = if (factor24h > MIN_24H_FACTOR) {
+                marketValueUsd.divide(factor24h, MC)
             } else {
-                marketValueUsd.toDouble()
+                marketValueUsd
             }
-            val change24hUsd = BigDecimal.valueOf(marketValueUsd.toDouble() - prevValue24h)
+            val change24hUsd = marketValueUsd.subtract(prevValue24h, MC)
 
             val summary = HoldingSummary(
                 assetId = asset.id,
@@ -274,13 +302,15 @@ object PortfolioCalculator {
                 transactionCount = txs.size,
                 primarySource = sourceCounts.maxByOrNull { it.value }?.key,
                 isWatched = asset.isWatchlisted,
-                isPriceEstimated = isPriceEstimated
+                isPriceEstimated = isPriceEstimated,
+                oversellCount = assetOversellCount
             )
 
             totalFeesUsd = totalFeesUsd.add(assetFeesUsd, MC)
             totalRealizedUsd = totalRealizedUsd.add(realizedUsd, MC)
             totalIncomeUsd = totalIncomeUsd.add(incomeUsd, MC)
             totalNetInvestedUsd = totalNetInvestedUsd.add(assetNetInvested, MC)
+            totalOversellCount += assetOversellCount
 
             if (cleanQty > EPSILON) {
                 activeHoldings.add(summary)
@@ -293,17 +323,18 @@ object PortfolioCalculator {
             }
         }
 
-        val totalValD = totalValueUsd.toDouble()
-        val holdingsWithAllocation = activeHoldings
-            .map { h ->
-                val alloc = if (totalValD > 0.0) (h.marketValueUsd.toDouble() / totalValD) * 100.0 else 0.0
-                h.copy(allocationPct = alloc)
-            }
-            .sortedByDescending { it.marketValueUsd }
+        val sortedActiveHoldings = activeHoldings.sortedByDescending { it.marketValueUsd }
+        val allocations = NumberFormatter.allocatePercentagesHamilton(
+            values = sortedActiveHoldings.map { it.marketValueUsd },
+            decimals = 2
+        )
+        val holdingsWithAllocation = sortedActiveHoldings.mapIndexed { idx, h ->
+            h.copy(allocationPct = allocations[idx])
+        }
 
-        val prevTotal24h = totalValD - totalChange24hUsd.toDouble()
-        val totalChange24hPct = if (prevTotal24h > 0.0001) {
-            (totalChange24hUsd.toDouble() / prevTotal24h) * 100.0
+        val prevTotal24h = totalValueUsd.subtract(totalChange24hUsd, MC)
+        val totalChange24hPct = if (prevTotal24h > MIN_24H_FACTOR) {
+            totalChange24hUsd.divide(prevTotal24h, MC).multiply(HUNDRED, MC).toDouble()
         } else 0.0
 
         val unrealizedPct = if (totalCostBasisUsd > EPSILON) {
@@ -331,7 +362,8 @@ object PortfolioCalculator {
             totalFeesUsd = totalFeesUsd,
             holdings = holdingsWithAllocation,
             closedHoldings = closedHoldings.sortedByDescending { it.realizedPnlUsd.abs() },
-            transactionCount = transactions.size
+            transactionCount = transactions.size,
+            oversellCount = totalOversellCount
         )
     }
 
@@ -414,12 +446,21 @@ object PortfolioCalculator {
         val feeMap = mutableMapOf<String, Pair<BigDecimal, BigDecimal>>()
         for (tx in transactions) {
             val feeAmt = NumberFormatter.safeBigDecimal(tx.feeAmount).abs()
-            if (feeAmt <= EPSILON) continue
-            val cur = (tx.feeCurrency ?: tx.quoteCurrency ?: "USD").uppercase()
             val asset = assetsById[tx.assetId]
-            val feeUsd = if (asset != null) resolveFeeUsd(tx, asset, assetsBySymbol, fxRatesFromUsd) else BigDecimal.ZERO
-            val prev = feeMap[cur] ?: (BigDecimal.ZERO to BigDecimal.ZERO)
-            feeMap[cur] = prev.first.add(feeAmt, MC) to prev.second.add(feeUsd, MC)
+            val feeUsd = if (asset != null) {
+                resolveFeeUsd(tx, asset, assetsBySymbol, fxRatesFromUsd)
+            } else {
+                NumberFormatter.safeBigDecimal(tx.feeUsd).abs()
+            }
+            if (feeAmt <= EPSILON && feeUsd <= EPSILON) continue
+            if (feeAmt <= EPSILON) {
+                val prev = feeMap["USD"] ?: (BigDecimal.ZERO to BigDecimal.ZERO)
+                feeMap["USD"] = prev.first.add(feeUsd, MC) to prev.second.add(feeUsd, MC)
+            } else {
+                val cur = (tx.feeCurrency ?: tx.quoteCurrency ?: "USD").uppercase()
+                val prev = feeMap[cur] ?: (BigDecimal.ZERO to BigDecimal.ZERO)
+                feeMap[cur] = prev.first.add(feeAmt, MC) to prev.second.add(feeUsd, MC)
+            }
         }
         val feeBreakdown = feeMap.map { (cur, pair) ->
             FeeBreakdownItem(cur, pair.first, pair.second)
@@ -516,12 +557,23 @@ object PortfolioCalculator {
             if (sortedTxs.isNotEmpty() && (range == TimeRange.M1 || range == TimeRange.M3 || range == TimeRange.Y1 || range == TimeRange.ALL)) {
                 for (tx in sortedTxs) {
                     if (tx.timestampMillis > t) break
-                    val q = NumberFormatter.safeBigDecimal(tx.baseAmount).toDouble()
+                    val q = NumberFormatter.safeBigDecimal(tx.baseAmount).abs().toDouble()
+                    val asset = assetsById[tx.assetId]
+                    val feeInBase = if (asset != null && tx.feeCurrency.equals(asset.symbol, ignoreCase = true)) {
+                        NumberFormatter.safeBigDecimal(tx.feeAmount).abs().toDouble()
+                    } else {
+                        0.0
+                    }
                     val prev = qtyAtT[tx.assetId] ?: 0.0
-                    qtyAtT[tx.assetId] = when {
-                        tx.way.addsQuantity -> prev + q
-                        tx.way.removesQuantity -> (prev - q).coerceAtLeast(0.0)
-                        else -> prev
+                    qtyAtT[tx.assetId] = when (tx.way) {
+                        TransactionWay.BUY -> prev + q
+                        TransactionWay.WITHDRAW -> (prev - (q + feeInBase)).coerceAtLeast(0.0)
+                        TransactionWay.TRANSFER -> (prev - feeInBase).coerceAtLeast(0.0)
+                        else -> when {
+                            tx.way.addsQuantity -> prev + q
+                            tx.way.removesQuantity -> (prev - q).coerceAtLeast(0.0)
+                            else -> prev
+                        }
                     }
                 }
             } else {
@@ -535,7 +587,7 @@ object PortfolioCalculator {
             for ((assetId, q) in qtyAtT) {
                 if (q <= 1e-12) continue
                 val asset = assetsById[assetId] ?: continue
-                val livePrice = asset.currentPriceUsd.takeIf { it > 0.0 } ?: fallbackPrice[assetId] ?: 0.0
+                val livePrice = asset.currentPriceUsd.takeIf { it.isFinite() && it > 0.0 } ?: fallbackPrice[assetId] ?: 0.0
                 val series = assetPriceSeries[assetId]
                 val priceAtT = when {
                     hasSeries && !series.isNullOrEmpty() -> interpolateSeries(series, t, livePrice)
@@ -553,25 +605,33 @@ object PortfolioCalculator {
                             else -> fraction * (sp.size - 1)
                         }
                         val rawSp = interpolateIndex(sp, spIdx)
-                        val lastSp = sp.lastOrNull()?.takeIf { it > 0.0 } ?: 1.0
+                        val lastSp = sp.lastOrNull()?.takeIf { it.isFinite() && it > 0.0 }
                         // Normalize sparkline to current live price
-                        rawSp * (livePrice / lastSp)
+                        if (lastSp != null) rawSp * (livePrice / lastSp) else livePrice
                     }
                     else -> {
                         // Linear fallback anchored to 24h change or avg buy price
+                        val safeChange24h = if (asset.change24hPct.isFinite()) asset.change24hPct else 0.0
                         val startPrice = when (range) {
-                            TimeRange.H1 -> livePrice / (1.0 + (asset.change24hPct / 100.0) / 12.0)
-                            TimeRange.D1 -> livePrice / (1.0 + asset.change24hPct / 100.0)
+                            TimeRange.H1 -> {
+                                val factor = (1.0 + (safeChange24h / 100.0) / 12.0).coerceAtLeast(0.0001)
+                                livePrice / factor
+                            }
+                            TimeRange.D1 -> {
+                                val factor = (1.0 + safeChange24h / 100.0).coerceAtLeast(0.0001)
+                                livePrice / factor
+                            }
                             else -> {
                                 val h = summary.holdings.firstOrNull { it.assetId == assetId }
                                 val avg = h?.averageBuyPriceUsd?.toDouble() ?: 0.0
-                                if (avg > 0.0) avg else livePrice
+                                if (avg.isFinite() && avg > 0.0) avg else livePrice
                             }
                         }
                         startPrice + (livePrice - startPrice) * fraction
                     }
                 }
-                valueAtT += q * priceAtT.coerceAtLeast(0.0)
+                val safePriceAtT = if (priceAtT.isFinite()) priceAtT.coerceAtLeast(0.0) else livePrice
+                valueAtT += q * safePriceAtT
             }
 
             // If a recorded local snapshot exists very close to t, blend it in
@@ -620,33 +680,47 @@ object PortfolioCalculator {
         lots: ArrayDeque<Lot>,
         wacQty: BigDecimal,
         wacCostUsd: BigDecimal,
+        onOversell: () -> Unit = {},
         updateWac: (BigDecimal, BigDecimal) -> Unit
     ): BigDecimal {
         if (method == CostBasisMethod.WAC) {
             if (wacQty <= EPSILON) {
+                if (qtyToRemove > DUST_EPSILON) onOversell()
                 updateWac(BigDecimal.ZERO, BigDecimal.ZERO)
                 return BigDecimal.ZERO
             }
+            if (qtyToRemove.subtract(wacQty, MC) > DUST_EPSILON) {
+                onOversell()
+            }
             val removedQty = qtyToRemove.min(wacQty)
-            val avgUnitCost = wacCostUsd.divide(wacQty, MC)
-            val costRemoved = avgUnitCost.multiply(removedQty, MC)
-            val nextQty = wacQty.subtract(removedQty, MC).coerceAtLeastZero()
-            val nextCost = if (nextQty <= EPSILON) BigDecimal.ZERO else wacCostUsd.subtract(costRemoved, MC).coerceAtLeastZero()
+            val rawNextQty = wacQty.subtract(removedQty, MC)
+            val isClosing = rawNextQty.abs() < DUST_EPSILON || rawNextQty <= EPSILON
+            val nextQty = if (isClosing) BigDecimal.ZERO else rawNextQty.coerceAtLeastZero()
+            val costRemoved = if (isClosing) {
+                wacCostUsd
+            } else {
+                wacCostUsd.divide(wacQty, MC).multiply(removedQty, MC)
+            }
+            val rawNextCost = if (isClosing) BigDecimal.ZERO else wacCostUsd.subtract(costRemoved, MC)
+            val nextCost = if (rawNextCost.abs() < DUST_EPSILON) BigDecimal.ZERO else rawNextCost.coerceAtLeastZero()
             updateWac(nextQty, nextCost)
             return costRemoved
         }
 
         var remaining = qtyToRemove
         var costRemoved = BigDecimal.ZERO
-        while (remaining > EPSILON && lots.isNotEmpty()) {
+        while (remaining > DUST_EPSILON && lots.isNotEmpty()) {
             val lot = if (method == CostBasisMethod.FIFO) lots.first() else lots.last()
             val take = remaining.min(lot.quantity)
             costRemoved = costRemoved.add(take.multiply(lot.unitCostUsd, MC), MC)
             lot.quantity = lot.quantity.subtract(take, MC)
             remaining = remaining.subtract(take, MC)
-            if (lot.quantity <= EPSILON) {
+            if (lot.quantity.abs() < DUST_EPSILON || lot.quantity <= EPSILON) {
                 if (method == CostBasisMethod.FIFO) lots.removeFirst() else lots.removeLast()
             }
+        }
+        if (remaining > DUST_EPSILON) {
+            onOversell()
         }
         return costRemoved
     }
@@ -696,19 +770,19 @@ object PortfolioCalculator {
         if (upper in setOf("USD", "USDT", "USDC", "DAI", "BUSD", "FDUSD", "TUSD", "USDE", "PYUSD", "USDS")) {
             return BigDecimal.ONE
         }
-        if (upper == baseAsset.symbol.uppercase() && baseAsset.currentPriceUsd > 0.0) {
+        if (upper == baseAsset.symbol.uppercase() && baseAsset.currentPriceUsd.isFinite() && baseAsset.currentPriceUsd > 0.0) {
             return BigDecimal.valueOf(baseAsset.currentPriceUsd)
         }
         val fxFromUsd = fxRatesFromUsd[upper]
-        if (fxFromUsd != null && fxFromUsd > 0.0) {
+        if (fxFromUsd != null && fxFromUsd.isFinite() && fxFromUsd > 0.0) {
             return BigDecimal.ONE.divide(BigDecimal.valueOf(fxFromUsd), MC)
         }
-        val matchedAsset = assetsBySymbol[upper]?.firstOrNull { it.currentPriceUsd > 0.0 }
+        val matchedAsset = assetsBySymbol[upper]?.firstOrNull { it.currentPriceUsd.isFinite() && it.currentPriceUsd > 0.0 }
         if (matchedAsset != null) {
             return BigDecimal.valueOf(matchedAsset.currentPriceUsd)
         }
         val fallbackFx = MarketDataHealth.defaultFxFallback(upper)
-        return if (fallbackFx > 0.0) {
+        return if (fallbackFx.isFinite() && fallbackFx > 0.0) {
             BigDecimal.ONE.divide(BigDecimal.valueOf(fallbackFx), 12, RoundingMode.HALF_UP)
         } else {
             BigDecimal.ONE

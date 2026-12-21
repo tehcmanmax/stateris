@@ -33,9 +33,9 @@ object TransactionCsvBalances {
         applyQuoteMovements: Boolean,
         add: (String?, BigDecimal) -> Unit
     ) {
-        val base = row.baseAmount.toBigDecimalOrNull() ?: return
+        val base = row.baseAmount.toBigDecimalOrNull()?.abs() ?: return
         val feeInBase = if (row.feeCurrency.equals(row.baseSymbol, ignoreCase = true)) {
-            row.feeAmount?.toBigDecimalOrNull() ?: BigDecimal.ZERO
+            row.feeAmount?.toBigDecimalOrNull()?.abs() ?: BigDecimal.ZERO
         } else BigDecimal.ZERO
 
         when (row.way) {
@@ -47,7 +47,7 @@ object TransactionCsvBalances {
         }
 
         if (!applyQuoteMovements || !row.affectsQuoteHolding) return
-        val quote = row.quoteAmount?.toBigDecimalOrNull() ?: return
+        val quote = row.quoteAmount?.toBigDecimalOrNull()?.abs() ?: return
         when (row.way) {
             TransactionWay.BUY -> add(row.quoteCurrency, quote.negate())
             TransactionWay.SELL, TransactionWay.DIVIDEND -> add(row.quoteCurrency, quote)

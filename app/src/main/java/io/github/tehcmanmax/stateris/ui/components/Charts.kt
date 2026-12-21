@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -52,9 +53,14 @@ fun InteractiveLineChart(
 ) {
     val ext = StaterisThemeTokens.ext
     val haptics = LocalHapticFeedback.current
-    var activeIndex by remember(points) { mutableIntStateOf(-1) }
+    val validPoints = remember(points) { points.filter { it.value.isFinite() } }
+    var activeIndex by remember(validPoints) { mutableIntStateOf(-1) }
 
-    if (points.size < 2) {
+    LaunchedEffect(points) {
+        onPointSelected(null)
+    }
+
+    if (validPoints.size < 2) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -70,7 +76,7 @@ fun InteractiveLineChart(
         return
     }
 
-    val isUp = points.last().value >= points.first().value
+    val isUp = validPoints.last().value >= validPoints.first().value
     val strokeColor = lineColor ?: if (isUp) ext.gain else ext.loss
     val baselineColor = ext.textMuted.copy(alpha = 0.28f)
     val guideColor = strokeColor.copy(alpha = 0.45f)
@@ -78,11 +84,11 @@ fun InteractiveLineChart(
     fun updateSelection(x: Float, width: Float) {
         if (width <= 0f) return
         val frac = (x / width).coerceIn(0f, 1f)
-        val idx = (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+        val idx = (frac * (validPoints.size - 1)).roundToInt().coerceIn(0, validPoints.lastIndex)
         if (idx != activeIndex) {
             activeIndex = idx
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onPointSelected(points[idx])
+            onPointSelected(validPoints[idx])
         }
     }
 
@@ -90,7 +96,7 @@ fun InteractiveLineChart(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .pointerInput(points) {
+            .pointerInput(validPoints) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset -> updateSelection(offset.x, size.width.toFloat()) },
                     onHorizontalDrag = { change, _ ->
@@ -107,7 +113,7 @@ fun InteractiveLineChart(
                     }
                 )
             }
-            .pointerInput(points) {
+            .pointerInput(validPoints) {
                 detectTapGestures(
                     onPress = { offset ->
                         updateSelection(offset.x, size.width.toFloat())
@@ -124,8 +130,8 @@ fun InteractiveLineChart(
         val padBottom = 10.dp.toPx()
         val usableH = (h - padTop - padBottom).coerceAtLeast(1f)
 
-        val minVal = points.minOf { it.value }
-        val maxVal = points.maxOf { it.value }
+        val minVal = validPoints.minOf { it.value }
+        val maxVal = validPoints.maxOf { it.value }
         val span = (maxVal - minVal).let { if (it < 1e-12) (maxVal * 0.02).coerceAtLeast(1.0) else it }
 
         fun yFor(v: Double): Float {
@@ -133,13 +139,13 @@ fun InteractiveLineChart(
             return padTop + usableH * (1f - norm)
         }
 
-        val coords = points.mapIndexed { idx, pt ->
-            val x = (idx.toFloat() / (points.size - 1).toFloat()) * w
+        val coords = validPoints.mapIndexed { idx, pt ->
+            val x = (idx.toFloat() / (validPoints.size - 1).toFloat()) * w
             Offset(x, yFor(pt.value))
         }
 
         if (showBaseline) {
-            val baseY = yFor(points.first().value)
+            val baseY = yFor(validPoints.first().value)
             drawLine(
                 color = baselineColor,
                 start = Offset(0f, baseY),
@@ -210,8 +216,9 @@ fun SparklineChart(
 ) {
     val ext = StaterisThemeTokens.ext
     val color = if (isPositive) ext.gain else ext.loss
+    val validValues = remember(values) { values.filter { it.isFinite() } }
     Canvas(modifier = modifier) {
-        if (values.size < 2) {
+        if (validValues.size < 2) {
             drawLine(
                 color = ext.textMuted.copy(alpha = 0.3f),
                 start = Offset(0f, size.height / 2f),
@@ -221,14 +228,14 @@ fun SparklineChart(
             )
             return@Canvas
         }
-        val min = values.min()
-        val max = values.max()
+        val min = validValues.min()
+        val max = validValues.max()
         val span = (max - min).let { if (it < 1e-12) 1.0 else it }
         val pad = 2.dp.toPx()
         val usableH = (size.height - pad * 2).coerceAtLeast(1f)
         val path = Path()
-        values.forEachIndexed { idx, v ->
-            val x = (idx.toFloat() / (values.size - 1).toFloat()) * size.width
+        validValues.forEachIndexed { idx, v ->
+            val x = (idx.toFloat() / (validValues.size - 1).toFloat()) * size.width
             val y = pad + usableH * (1f - ((v - min) / span).toFloat())
             if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
@@ -251,13 +258,14 @@ fun DonutAllocationChart(
     centerContent: @Composable () -> Unit
 ) {
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val validSlices = remember(slices) { slices.filter { it.valueUsd.isFinite() && it.valueUsd > 0.0 } }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(slices, selectedId) {
+                .pointerInput(validSlices, selectedId) {
                     detectTapGestures { offset ->
-                        if (slices.isEmpty()) return@detectTapGestures
+                        if (validSlices.isEmpty()) return@detectTapGestures
                         val cx = size.width / 2f
                         val cy = size.height / 2f
                         val dx = offset.x - cx
@@ -270,9 +278,9 @@ fun DonutAllocationChart(
                         }
                         var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
                         if (deg < 0f) deg += 360f
-                        val total = slices.sumOf { it.valueUsd }.coerceAtLeast(1e-9)
+                        val total = validSlices.sumOf { it.valueUsd }.coerceAtLeast(1e-9)
                         var acc = 0f
-                        for (s in slices) {
+                        for (s in validSlices) {
                             val sweep = ((s.valueUsd / total) * 360.0).toFloat()
                             if (deg >= acc && deg <= acc + sweep) {
                                 onSelect(if (selectedId == s.id) null else s)
@@ -285,10 +293,14 @@ fun DonutAllocationChart(
         ) {
             val baseStroke = strokeWidth.toPx()
             val inset = baseStroke * 0.72f
-            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+            val arcSize = Size(
+                (size.width - inset * 2).coerceAtLeast(0f),
+                (size.height - inset * 2).coerceAtLeast(0f)
+            )
             val topLeft = Offset(inset, inset)
 
-            if (slices.isEmpty() || slices.sumOf { it.valueUsd } <= 0.0) {
+            val total = validSlices.sumOf { it.valueUsd }
+            if (validSlices.isEmpty() || !total.isFinite() || total <= 0.0) {
                 drawArc(
                     color = trackColor,
                     startAngle = 0f,
@@ -301,10 +313,9 @@ fun DonutAllocationChart(
                 return@Canvas
             }
 
-            val total = slices.sumOf { it.valueUsd }
-            val gapDeg = if (slices.size > 1) 2.2f else 0f
+            val gapDeg = if (validSlices.size > 1) 2.2f else 0f
             var startAngle = -90f
-            for (slice in slices) {
+            for (slice in validSlices) {
                 val rawSweep = ((slice.valueUsd / total) * 360.0).toFloat()
                 val sweep = (rawSweep - gapDeg).coerceAtLeast(1.2f)
                 val isSelected = selectedId == slice.id

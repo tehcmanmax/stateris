@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,11 +56,13 @@ internal fun AutoBackupSettings(repo: StaterisRepository, prefs: UserPreferences
     val hasFolder = prefs.autoBackupFolderUri.isNotBlank()
     var running by remember { mutableStateOf(false) }
     // Frequency chosen before a folder exists: applied once the picker returns a folder.
-    var pendingFrequency by remember { mutableStateOf<BackupFrequency?>(null) }
+    var pendingFrequencyName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        val chosenFrequency = pendingFrequency
-        pendingFrequency = null
+        val chosenFrequency = pendingFrequencyName?.let { name ->
+            BackupFrequency.entries.firstOrNull { it.name == name }
+        }
+        pendingFrequencyName = null
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching { AutoBackupWriter.persistFolderAccess(context, uri) }
@@ -82,7 +85,7 @@ internal fun AutoBackupSettings(repo: StaterisRepository, prefs: UserPreferences
                 label = { it.label },
                 onSelect = { f ->
                     if (f != BackupFrequency.OFF && !hasFolder) {
-                        pendingFrequency = f
+                        pendingFrequencyName = f.name
                         folderPicker.launch(null)
                     } else {
                         scope.launch {

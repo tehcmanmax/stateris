@@ -406,10 +406,10 @@ class WalletSyncService(private val http: HttpHelper) {
         val sep = if (baseUrl.endsWith("?")) "" else "&"
 
         val balRes = http.getJson("${baseUrl}${sep}module=account&action=balance&address=$addr&tag=latest").asObj()
-        if (balRes?.str("status") != "1" && balRes?.str("message")?.contains("not supported", true) == true) {
-            error("Chain not supported on $providerName")
+        if (balRes?.str("status") != "1") {
+            error("$providerName balance error: ${balRes?.str("message") ?: balRes?.str("result") ?: "unknown"}")
         }
-        val nativeBal = scaleUnits(parseBigInt(balRes?.str("result")), chain.nativeDecimals)
+        val nativeBal = scaleUnits(parseBigInt(balRes.str("result")), chain.nativeDecimals)
         val detected = mutableListOf<DetectedWalletTx>()
         var maxBlock = wallet.lastSyncedBlock
 
@@ -417,6 +417,9 @@ class WalletSyncService(private val http: HttpHelper) {
         val txRes = http.getJson(
             "${baseUrl}${sep}module=account&action=txlist&address=$addr&startblock=0&endblock=99999999&page=1&offset=50&sort=desc"
         ).asObj()
+        if (txRes?.str("status") == "0" && !txRes.str("message").equals("No transactions found", ignoreCase = true)) {
+            error("$providerName txlist error: ${txRes.str("message") ?: txRes.str("result") ?: "unknown"}")
+        }
         txRes?.arr("result")?.forEach { el ->
             val o = el.asObj() ?: return@forEach
             if (o.str("isError") == "1") return@forEach
@@ -458,24 +461,32 @@ class WalletSyncService(private val http: HttpHelper) {
             val tokRes = http.getJson(
                 "${baseUrl}${sep}module=account&action=tokentx&address=$addr&page=1&offset=50&sort=desc"
             ).asObj()
-            tokRes?.arr("result")?.forEachIndexed { idx, el ->
-                val o = el.asObj() ?: return@forEachIndexed
-                val hash = o.str("hash") ?: return@forEachIndexed
-                val contract = o.str("contractAddress")?.lowercase() ?: return@forEachIndexed
+            val occurrenceCounts = mutableMapOf<String, Int>()
+            tokRes?.arr("result")?.forEach { el ->
+                val o = el.asObj() ?: return@forEach
+                val hash = o.str("hash") ?: return@forEach
+                val contract = o.str("contractAddress")?.lowercase() ?: return@forEach
                 val from = o.str("from")?.lowercase()
                 val to = o.str("to")?.lowercase()
                 val isIn = to == lowerAddr && from != lowerAddr
                 val isOut = from == lowerAddr && to != lowerAddr
-                if (!isIn && !isOut) return@forEachIndexed
+                if (!isIn && !isOut) return@forEach
                 val dec = (o.str("tokenDecimal")?.toIntOrNull() ?: 18).coerceIn(0, 36)
-                val amt = scaleUnits(parseBigInt(o.str("value")), dec)
-                if (amt <= BigDecimal.ZERO) return@forEachIndexed
-                val sym = o.str("tokenSymbol")?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEachIndexed
+                val rawValue = o.str("value")?.trim().orEmpty()
+                val amt = scaleUnits(parseBigInt(rawValue), dec)
+                if (amt <= BigDecimal.ZERO) return@forEach
+                val sym = o.str("tokenSymbol")?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
                 val name = o.str("tokenName")?.trim()?.takeIf { it.isNotEmpty() } ?: sym
                 val ts = (o.str("timeStamp")?.toLongOrNull() ?: 0L) * 1000L
+                val transferKey = o.str("logIndex")?.trim()?.takeIf { it.isNotEmpty() } ?: run {
+                    val scopeKey = "$hash|$contract|${from.orEmpty()}|${to.orEmpty()}|$rawValue"
+                    val occ = (occurrenceCounts[scopeKey] ?: 0) + 1
+                    occurrenceCounts[scopeKey] = occ
+                    "${from.orEmpty()}:${to.orEmpty()}:$rawValue:$occ"
+                }
                 detected.add(
                     DetectedWalletTx(
-                        externalTxId = "w:${wallet.id}:${chain.name}:$hash:erc20:$contract:$idx",
+                        externalTxId = "w:${wallet.id}:${chain.name}:$hash:erc20:$contract:$transferKey",
                         txHash = hash,
                         way = if (isIn) TransactionWay.DEPOSIT else TransactionWay.WITHDRAW,
                         symbol = sym.uppercase(),
@@ -632,7 +643,7 @@ class WalletSyncService(private val http: HttpHelper) {
                 val resHex = rpcCall(rpcUrl, "eth_call", "[{\"to\":\"${tok.contract}\",\"data\":\"$callData\"},\"latest\"]")
                 val bal = scaleUnits(parseHexBigInt(resHex), tok.decimals)
                 val key = tok.contract.lowercase()
-                if (bal > BigDecimal.ZERO) {
+                if (bal > BigDecimal.ZERO || key in previousStates) {
                     tokenBalances.add(DetectedTokenBalance(key, tok.symbol, tok.name, key, tok.decimals, bal))
                 }
                 val prev = previousStates[key]?.let { NumberFormatter.safeBigDecimal(it.balance) } ?: BigDecimal.ZERO
@@ -709,23 +720,27 @@ class WalletSyncService(private val http: HttpHelper) {
                 val detected = mutableListOf<DetectedWalletTx>()
 
                 // SPL token balances
+                var splFetchSucceeded = false
                 runCatching {
                     val tokRes = http.postJson(
                         url,
                         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"getTokenAccountsByOwner\",\"params\":[\"$addr\",{\"programId\":\"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA\"},{\"encoding\":\"jsonParsed\"}]}"
                     ).asObj()?.obj("result")?.arr("value")
-                    tokRes?.forEach { el ->
-                        val info = el.asObj()?.obj("account")?.obj("data")?.obj("parsed")?.obj("info") ?: return@forEach
-                        val mint = info.str("mint") ?: return@forEach
-                        val tokAmt = info.obj("tokenAmount") ?: return@forEach
-                        val dec = tokAmt.intVal("decimals") ?: 0
-                        val raw = parseBigInt(tokAmt.str("amount"))
-                        if (raw <= BigInteger.ZERO) return@forEach
-                        val bal = scaleUnits(raw, dec)
-                        val known = SeedAssets.popularSplTokens[mint]
-                        val sym = known?.symbol ?: mint.take(6).uppercase()
-                        val tokName = known?.name ?: "SPL Token (${mint.take(6)}…)"
-                        balances.add(DetectedTokenBalance(mint.lowercase(), sym, tokName, mint, dec, bal))
+                    if (tokRes != null) {
+                        splFetchSucceeded = true
+                        tokRes.forEach { el ->
+                            val info = el.asObj()?.obj("account")?.obj("data")?.obj("parsed")?.obj("info") ?: return@forEach
+                            val mint = info.str("mint") ?: return@forEach
+                            val tokAmt = info.obj("tokenAmount") ?: return@forEach
+                            val dec = tokAmt.intVal("decimals") ?: 0
+                            val raw = parseBigInt(tokAmt.str("amount"))
+                            if (raw <= BigInteger.ZERO) return@forEach
+                            val bal = scaleUnits(raw, dec)
+                            val known = SeedAssets.popularSplTokens[mint]
+                            val sym = known?.symbol ?: mint.take(6).uppercase()
+                            val tokName = known?.name ?: "SPL Token (${mint.take(6)}…)"
+                            balances.add(DetectedTokenBalance(mint.lowercase(), sym, tokName, mint, dec, bal))
+                        }
                     }
                 }
 
@@ -738,7 +753,8 @@ class WalletSyncService(private val http: HttpHelper) {
                     ).asObj()?.arr("result")
                     sigs?.forEach { sEl ->
                         val sObj = sEl.asObj() ?: return@forEach
-                        if (sObj.get("err") != null && sObj.str("err") != null) return@forEach
+                        val err = sObj["err"]
+                        if (err != null && err !is kotlinx.serialization.json.JsonNull) return@forEach
                         val sig = sObj.str("signature") ?: return@forEach
                         val blockTime = (sObj.lng("blockTime") ?: (now / 1000L)) * 1000L
                         val txRes = runCatching {
@@ -838,6 +854,40 @@ class WalletSyncService(private val http: HttpHelper) {
                     }
                 }
 
+                if (!isFirstSync && splFetchSucceeded) {
+                    val presentKeys = balances.map { it.tokenKey }.toSet()
+                    for ((tokenKey, prevState) in previousStates) {
+                        if (tokenKey == "native" || tokenKey in presentKeys) continue
+                        val prevBal = NumberFormatter.safeBigDecimal(prevState.balance)
+                        if (prevBal > tiny) {
+                            val known = SeedAssets.popularSplTokens.entries.firstOrNull {
+                                it.key.equals(tokenKey, ignoreCase = true)
+                            }
+                            val contract = known?.key ?: tokenKey
+                            val sym = known?.value?.symbol ?: prevState.symbol.ifBlank { tokenKey.take(6).uppercase() }
+                            val tokName = known?.value?.name ?: "SPL Token (${contract.take(6)}…)"
+                            val dec = known?.value?.decimals ?: 9
+                            detected.add(
+                                DetectedWalletTx(
+                                    externalTxId = "w:${wallet.id}:SOLANA:slot:$slot:$tokenKey:out",
+                                    txHash = null,
+                                    way = TransactionWay.WITHDRAW,
+                                    symbol = sym,
+                                    tokenName = tokName,
+                                    contractAddress = contract,
+                                    decimals = dec,
+                                    amount = prevBal,
+                                    timestampMillis = now,
+                                    notes = "Auto-detected SPL $sym outflow"
+                                )
+                            )
+                            balances.add(
+                                DetectedTokenBalance(tokenKey, sym, tokName, contract, dec, BigDecimal.ZERO)
+                            )
+                        }
+                    }
+                }
+
                 return ChainSyncOutput(name, solBal, slot, detected, balances)
             } catch (e: Throwable) {
                 lastErr = e
@@ -860,25 +910,31 @@ class WalletSyncService(private val http: HttpHelper) {
         runCatching {
             val trc20 = http.getJson("https://api.trongrid.io/v1/accounts/$addr/transactions/trc20?limit=40")
                 .asObj()?.arr("data")
-            trc20?.forEachIndexed { idx, el ->
-                val o = el.asObj() ?: return@forEachIndexed
-                val txId = o.str("transaction_id") ?: return@forEachIndexed
+            val occurrenceCounts = mutableMapOf<String, Int>()
+            trc20?.forEach { el ->
+                val o = el.asObj() ?: return@forEach
+                val txId = o.str("transaction_id") ?: return@forEach
                 val from = o.str("from")
                 val to = o.str("to")
                 val isIn = to.equals(addr, true) && !from.equals(addr, true)
                 val isOut = from.equals(addr, true) && !to.equals(addr, true)
-                if (!isIn && !isOut) return@forEachIndexed
-                val info = o.obj("token_info") ?: return@forEachIndexed
-                val contract = info.str("address") ?: return@forEachIndexed
-                val sym = info.str("symbol")?.uppercase() ?: return@forEachIndexed
+                if (!isIn && !isOut) return@forEach
+                val info = o.obj("token_info") ?: return@forEach
+                val contract = info.str("address") ?: return@forEach
+                val sym = info.str("symbol")?.uppercase() ?: return@forEach
                 val name = info.str("name") ?: sym
                 val dec = (info.intVal("decimals") ?: 6).coerceIn(0, 36)
-                val amt = scaleUnits(parseBigInt(o.str("value")), dec)
-                if (amt <= BigDecimal.ZERO) return@forEachIndexed
+                val rawValue = o.str("value")?.trim().orEmpty()
+                val amt = scaleUnits(parseBigInt(rawValue), dec)
+                if (amt <= BigDecimal.ZERO) return@forEach
                 val ts = o.lng("block_timestamp") ?: System.currentTimeMillis()
+                val scopeKey = "$txId|$contract|${from.orEmpty()}|${to.orEmpty()}|$rawValue"
+                val occ = (occurrenceCounts[scopeKey] ?: 0) + 1
+                occurrenceCounts[scopeKey] = occ
+                val transferKey = "${from.orEmpty()}:${to.orEmpty()}:$rawValue:$occ"
                 detected.add(
                     DetectedWalletTx(
-                        externalTxId = "w:${wallet.id}:TRON:$txId:trc20:$contract:$idx",
+                        externalTxId = "w:${wallet.id}:TRON:$txId:trc20:$contract:$transferKey",
                         txHash = txId,
                         way = if (isIn) TransactionWay.DEPOSIT else TransactionWay.WITHDRAW,
                         symbol = sym,

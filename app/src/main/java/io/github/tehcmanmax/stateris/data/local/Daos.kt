@@ -60,7 +60,7 @@ interface AssetDao {
     @Query("SELECT * FROM assets WHERE LOWER(contractAddress) = LOWER(:contract) AND blockchain = :chain LIMIT 1")
     suspend fun findByContract(contract: String, chain: Blockchain): AssetEntity?
 
-    @Query("SELECT * FROM assets WHERE id IN (SELECT DISTINCT assetId FROM transactions) OR isWatchlisted = 1")
+    @Query("SELECT * FROM assets WHERE id IN (SELECT DISTINCT assetId FROM transactions) OR isWatchlisted = 1 OR id IN (SELECT DISTINCT assetId FROM price_alerts)")
     suspend fun getActiveAndWatched(): List<AssetEntity>
 
     @Query("SELECT * FROM assets WHERE LOWER(symbol) LIKE '%' || LOWER(:query) || '%' OR LOWER(name) LIKE '%' || LOWER(:query) || '%' ORDER BY CASE WHEN LOWER(symbol) = LOWER(:query) THEN 0 WHEN LOWER(symbol) LIKE LOWER(:query) || '%' THEN 1 ELSE 2 END, CASE WHEN marketCapRank IS NULL THEN 999999 ELSE marketCapRank END ASC LIMIT 80")
@@ -158,6 +158,9 @@ interface TransactionDao {
 
     @Update
     suspend fun update(tx: TransactionEntity)
+
+    @Query("UPDATE transactions SET isPending = 0, timestampMillis = :ts, notes = :notes WHERE externalTxId = :extId AND isPending = 1")
+    suspend fun confirmPendingByExternalId(extId: String, ts: Long, notes: String?): Int
 
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteById(id: Long)

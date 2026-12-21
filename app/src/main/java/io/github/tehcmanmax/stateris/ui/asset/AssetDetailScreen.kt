@@ -38,6 +38,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -47,11 +51,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,10 +88,12 @@ import io.github.tehcmanmax.stateris.ui.components.StaterisCard
 import io.github.tehcmanmax.stateris.ui.components.TagPill
 import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.ui.theme.tnum
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
@@ -143,7 +152,8 @@ class AssetDetailViewModel(
             prefs = prefs,
             health = health
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AssetDetailUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AssetDetailUiState())
 
     fun selectRange(range: TimeRange) {
         rangeFlow.value = range
@@ -183,6 +193,10 @@ class AssetDetailViewModel(
         viewModelScope.launch { repo.deleteTransaction(id) }
     }
 
+    fun restoreTransaction(tx: TransactionEntity) {
+        viewModelScope.launch { repo.saveTransaction(tx.copy(id = 0L), isEdit = false) }
+    }
+
     fun updateCustomPrice(newPriceUsd: Double) {
         viewModelScope.launch { repo.updateCustomAssetPrice(assetId, newPriceUsd) }
     }
@@ -206,6 +220,8 @@ fun AssetDetailScreen(
     var scrubbed by remember(state.selectedRange) { mutableStateOf<ChartPoint?>(null) }
     var showAlertDialog by remember { mutableStateOf(false) }
     var showPriceDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(asset?.id) {
         if (asset != null) viewModel.loadChart()
@@ -213,6 +229,7 @@ fun AssetDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -304,8 +321,18 @@ fun AssetDetailScreen(
                         style = MaterialTheme.typography.displaySmall.tnum()
                     )
                     Spacer(Modifier.height(6.dp))
+                    val direction = if (periodPct >= 0.0) "Up" else "Down"
+                    val periodChangeDesc = "$direction %.2f percent past ${state.selectedRange.label}".format(
+                        java.util.Locale.US,
+                        kotlin.math.abs(periodPct)
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChangePill(percent = periodPct)
+                        ChangePill(
+                            percent = periodPct,
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = periodChangeDesc
+                            }
+                        )
                         Text(
                             text = if (scrubbed != null) "vs start of ${state.selectedRange.label}" else "past ${state.selectedRange.label}",
                             style = MaterialTheme.typography.labelSmall,
@@ -369,14 +396,36 @@ fun AssetDetailScreen(
                                 label = "Holdings Value",
                                 value = NumberFormatter.formatMoney(h.marketValueUsd, currency, rate, discreet),
                                 sublabel = NumberFormatter.formatQuantity(h.quantity, h.symbol, discreet),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (discreet) {
+                                            Modifier.semantics(mergeDescendants = true) {
+                                                contentDescription = "Balance hidden, discreet mode active"
+                                            }
+                                        } else Modifier
+                                    )
                             )
+                            val pnlDir = if (h.unrealizedPnlUsd.signum() >= 0) "Up" else "Down"
+                            val pnlDesc = if (discreet) {
+                                "Unrealized profit and loss hidden, discreet mode active"
+                            } else {
+                                val absPnl = NumberFormatter.formatMoney(h.unrealizedPnlUsd.abs(), currency, rate, discreet = false)
+                                "Unrealized profit and loss $pnlDir $absPnl, %.2f percent".format(
+                                    java.util.Locale.US,
+                                    kotlin.math.abs(h.unrealizedPnlPct)
+                                )
+                            }
                             MetricTile(
                                 label = "Unrealized P/L",
                                 value = NumberFormatter.formatMoney(h.unrealizedPnlUsd, currency, rate, discreet, showPlus = true),
                                 sublabel = if (discreet) "•••" else NumberFormatter.formatPercent(h.unrealizedPnlPct),
                                 valueColor = if (h.unrealizedPnlUsd.signum() >= 0) ext.gain else ext.loss,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = pnlDesc
+                                    }
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -391,7 +440,15 @@ fun AssetDetailScreen(
                                 value = NumberFormatter.formatMoney(h.realizedPnlUsd + h.totalIncomeUsd, currency, rate, discreet, showPlus = true),
                                 sublabel = "Fees: ${NumberFormatter.formatMoney(h.totalFeesUsd, currency, rate, discreet)}",
                                 valueColor = if ((h.realizedPnlUsd + h.totalIncomeUsd).signum() >= 0) ext.gain else ext.loss,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (discreet) {
+                                            Modifier.semantics(mergeDescendants = true) {
+                                                contentDescription = "Realized profit and yield hidden, discreet mode active"
+                                            }
+                                        } else Modifier
+                                    )
                             )
                         }
                     }
@@ -429,7 +486,7 @@ fun AssetDetailScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(alert.condition.label, style = MaterialTheme.typography.titleSmall)
                                 val targetStr = if (alert.condition in setOf(AlertCondition.ABOVE, AlertCondition.BELOW)) {
-                                    "$${NumberFormatter.formatCompactNumber(alert.targetValue)}"
+                                    NumberFormatter.formatPrice(alert.targetValue, currency, rate)
                                 } else "${alert.targetValue}%"
                                 Text(
                                     text = "Target: $targetStr" + if (alert.repeating) " · Repeating" else " · One-time",
@@ -459,7 +516,20 @@ fun AssetDetailScreen(
                     symbol = asset.symbol,
                     discreet = discreet,
                     onClick = { onEditTransaction(tx.id) },
-                    onDelete = { viewModel.deleteTransaction(tx.id) }
+                    onDelete = {
+                        viewModel.deleteTransaction(tx.id)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = "Transaction deleted",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreTransaction(tx)
+                            }
+                        }
+                    }
                 )
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -527,8 +597,8 @@ fun AssetDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val v = targetInput.replace(",", ".").toDoubleOrNull()
-                        if (v != null && v > 0.0) {
+                        val v = targetInput.trim().replace(",", ".").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                        if (v != null) {
                             viewModel.addAlert(condition, v, repeating)
                             showAlertDialog = false
                         }
@@ -557,7 +627,7 @@ fun AssetDetailScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    priceText.toDoubleOrNull()?.let { viewModel.updateCustomPrice(it) }
+                    priceText.trim().replace(",", ".").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.let { viewModel.updateCustomPrice(it) }
                     showPriceDialog = false
                 }) { Text("Update") }
             },
@@ -648,13 +718,19 @@ fun TransactionRowItem(
                     text = if (discreet) "•••" else "$prefix${NumberFormatter.formatQuantity(NumberFormatter.safeBigDecimal(tx.baseAmount), symbol)}",
                     style = MaterialTheme.typography.titleSmall.tnum(),
                     fontWeight = FontWeight.Bold,
-                    color = wayColor
+                    color = wayColor,
+                    modifier = if (discreet) {
+                        Modifier.semantics { contentDescription = "Amount hidden, discreet mode active" }
+                    } else Modifier
                 )
                 if (!tx.quoteAmount.isNullOrBlank()) {
                     Text(
                         text = if (discreet) "•••" else "${tx.quoteAmount} ${tx.quoteCurrency ?: "USD"}",
                         style = MaterialTheme.typography.labelSmall.tnum(),
-                        color = ext.textMuted
+                        color = ext.textMuted,
+                        modifier = if (discreet) {
+                            Modifier.semantics { contentDescription = "Value hidden, discreet mode active" }
+                        } else Modifier
                     )
                 }
             }
