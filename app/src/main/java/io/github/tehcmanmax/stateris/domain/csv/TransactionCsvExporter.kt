@@ -54,17 +54,17 @@ object TransactionCsvExporter {
                 DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(tx.timestampMillis)),
                 tx.way.csvCode,
                 tx.baseAmount,
-                baseCurFormatted,
+                neutralizeCsvFormula(baseCurFormatted),
                 baseType,
                 tx.quoteAmount.orEmpty(),
                 if (!tx.quoteAmount.isNullOrBlank()) tx.quoteCurrency.orEmpty() else "",
-                tx.exchange.orEmpty(),
-                sentFrom,
-                sentTo,
+                neutralizeCsvFormula(tx.exchange.orEmpty()),
+                neutralizeCsvFormula(sentFrom),
+                neutralizeCsvFormula(sentTo),
                 tx.feeAmount.orEmpty(),
                 if (!tx.feeAmount.isNullOrBlank()) tx.feeCurrency.orEmpty() else "",
-                tx.broker.orEmpty(),
-                tx.notes.orEmpty(),
+                neutralizeCsvFormula(tx.broker.orEmpty()),
+                neutralizeCsvFormula(tx.notes.orEmpty()),
                 tx.syncHolding.toString().lowercase()
             )
             sb.appendLine(row.joinToString(",") { escapeCsv(it) })
@@ -77,8 +77,8 @@ object TransactionCsvExporter {
         sb.appendLine(HOLDINGS_HEADER)
         for (h in holdings) {
             val row = listOf(
-                h.symbol,
-                h.name,
+                neutralizeCsvFormula(h.symbol),
+                neutralizeCsvFormula(h.name),
                 h.type.name,
                 h.quantity.stripTrailingZeros().toPlainString(),
                 h.averageBuyPriceUsd.setScale(6, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString(),
@@ -92,7 +92,7 @@ object TransactionCsvExporter {
                 h.totalFeesUsd.setScale(2, RoundingMode.HALF_UP).toPlainString(),
                 "%.2f".format(java.util.Locale.US, h.allocationPct),
                 "%.2f".format(java.util.Locale.US, h.change24hPct),
-                h.primarySource.orEmpty()
+                neutralizeCsvFormula(h.primarySource.orEmpty())
             )
             sb.appendLine(row.joinToString(",") { escapeCsv(it) })
         }
@@ -108,6 +108,19 @@ object TransactionCsvExporter {
         appendLine("2026-05-10T18:00:00Z,TRANSFER,0.25,BTC (Bitcoin),CRYPTO,,,,Kraken,Ledger Cold,0.0001,BTC,,Moved to self-custody,false")
         appendLine("2026-06-15T14:00:00Z,BUY,10,AAPL (Apple Inc.),STOCK,2120.00,USD,,,,,Interactive Brokers,Tech equity sleeve,false")
         appendLine("2026-08-20T12:00:00Z,DIVIDEND,10,AAPL (Apple Inc.),STOCK,2.50,USD,,,,,Interactive Brokers,Quarterly dividend,false")
+    }
+
+    private val formulaTriggerChars = setOf('=', '+', '-', '@', '\t', '\r')
+
+    internal fun neutralizeCsvFormula(value: String): String {
+        if (value.isEmpty()) return value
+        val firstRaw = value[0]
+        val firstTrimmed = value.trim().firstOrNull()
+        return if (firstRaw in formulaTriggerChars || (firstTrimmed != null && firstTrimmed in formulaTriggerChars)) {
+            "'$value"
+        } else {
+            value
+        }
     }
 
     private fun escapeCsv(value: String): String {

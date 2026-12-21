@@ -161,7 +161,7 @@ class MarketDataService(private val http: HttpHelper) {
 
         // B. Binance Data API batch ticker/24hr (one single call for up to 100 pairs!)
         val binanceMap = cryptoAssets.mapNotNull { a ->
-            val pair = a.binanceSymbol ?: inferBinancePair(a.symbol)
+            val pair = a.binanceSymbol?.trim()?.takeIf { it.isNotEmpty() }
             pair?.let { it to a }
         }.groupBy({ it.first }, { it.second })
 
@@ -245,7 +245,7 @@ class MarketDataService(private val http: HttpHelper) {
         for (a in tradAssets) {
             val ticker = MarketTickers.yahooTicker(a.symbol, a.type, a.yahooSymbol) ?: continue
             runCatching {
-                val quote = fetchYahooQuote(a.id, ticker)
+                val quote = fetchYahooQuote(a.id, ticker, fxRatesFromUsd)
                 if (quote != null) {
                     result[a.id] = quote
                     sources.add("Yahoo Finance")
@@ -316,7 +316,8 @@ class MarketDataService(private val http: HttpHelper) {
     suspend fun fetchPriceHistory(
         asset: AssetEntity,
         range: TimeRange,
-        prefs: UserPreferences
+        prefs: UserPreferences,
+        fxRatesFromUsd: Map<String, Double> = emptyMap()
     ): List<ChartPoint> {
         if (asset.type == AssetType.FIAT) {
             val now = System.currentTimeMillis()
@@ -326,11 +327,11 @@ class MarketDataService(private val http: HttpHelper) {
 
         if (asset.type != AssetType.CRYPTO) {
             val ticker = MarketTickers.yahooTicker(asset.symbol, asset.type, asset.yahooSymbol) ?: return emptyList()
-            return fetchYahooHistory(ticker, range)
+            return fetchYahooHistory(ticker, range, fxRatesFromUsd)
         }
 
         // 1. Binance klines (extremely fast, high free quota, no API key)
-        val pair = asset.binanceSymbol ?: inferBinancePair(asset.symbol)
+        val pair = asset.binanceSymbol?.trim()?.takeIf { it.isNotEmpty() }
         if (pair != null && asset.contractAddress == null) {
             runCatching {
                 val url = "https://data-api.binance.vision/api/v3/klines" +
@@ -382,7 +383,10 @@ class MarketDataService(private val http: HttpHelper) {
                     else -> "3d"
                 }
                 val url = "https://coins.llama.fi/chart/${encode(key)}?start=$startSec&span=$span&period=$period"
-                val prices = http.getJson(url).asObj()?.obj("coins")?.obj(key)?.arr("prices")
+                val coinsObj = http.getJson(url).asObj()?.obj("coins")
+                val coinEntry = coinsObj?.obj(key)
+                    ?: coinsObj?.entries?.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value?.asObj()
+                val prices = coinEntry?.arr("prices")
                 if (prices != null && prices.size >= 2) {
                     return prices.mapNotNull { el ->
                         val o = el.asObj() ?: return@mapNotNull null
@@ -633,31 +637,57 @@ class MarketDataService(private val http: HttpHelper) {
         return MarketRefreshBatch(quotes, assets, "CoinGecko")
     }
 
-    private suspend fun fetchYahooQuote(assetId: String, ticker: String): LiveQuote? {
+    private suspend fun fetchYahooQuote(
+        assetId: String,
+        ticker: String,
+        fxRatesFromUsd: Map<String, Double>
+    ): LiveQuote? {
         val url = "https://query1.finance.yahoo.com/v8/finance/chart/${encode(ticker)}?range=7d&interval=1d"
         val res = http.getJson(url, retries = 0).asObj()?.obj("chart")?.arr("result")
             ?.firstOrNull()?.asObj() ?: return null
         val meta = res.obj("meta") ?: return null
-        val price = meta.dbl("regularMarketPrice")?.takeIf { it > 0.0 } ?: return null
-        val prevClose = meta.dbl("chartPreviousClose") ?: meta.dbl("previousClose") ?: price
-        val chgPct = if (prevClose > 0.0) ((price - prevClose) / prevClose) * 100.0 else 0.0
-        val high = meta.dbl("regularMarketDayHigh") ?: 0.0
-        val low = meta.dbl("regularMarketDayLow") ?: 0.0
+        val rawPrice = meta.dbl("regularMarketPrice")?.takeIf { it > 0.0 } ?: return null
+        val prevClose = meta.dbl("chartPreviousClose") ?: meta.dbl("previousClose") ?: rawPrice
+        val chgPct = if (prevClose > 0.0) ((rawPrice - prevClose) / prevClose) * 100.0 else 0.0
+        val rawHigh = meta.dbl("regularMarketDayHigh") ?: 0.0
+        val rawLow = meta.dbl("regularMarketDayLow") ?: 0.0
         val vol = meta.dbl("regularMarketVolume") ?: 0.0
-        val closes = res.obj("indicators")?.arr("quote")?.firstOrNull()?.asObj()
+        val rawCloses = res.obj("indicators")?.arr("quote")?.firstOrNull()?.asObj()
             ?.arr("close")?.mapNotNull { it.asPrim()?.content?.toDoubleOrNull() } ?: emptyList()
+
+        val toUsdFactor = yahooToUsdFactor(meta.str("currency"), fxRatesFromUsd) ?: return null
+
         return LiveQuote(
             assetId = assetId,
-            priceUsd = price,
+            priceUsd = rawPrice * toUsdFactor,
             change24hPct = chgPct,
-            high24hUsd = high,
-            low24hUsd = low,
+            high24hUsd = rawHigh * toUsdFactor,
+            low24hUsd = rawLow * toUsdFactor,
             volume24hUsd = vol,
-            sparkline7d = closes
+            sparkline7d = rawCloses.map { it * toUsdFactor }
         )
     }
 
-    private suspend fun fetchYahooHistory(ticker: String, range: TimeRange): List<ChartPoint> {
+    private fun yahooToUsdFactor(currencyRaw: String?, fxRatesFromUsd: Map<String, Double>): Double? {
+        val currency = currencyRaw?.trim()
+        return when {
+            currency.isNullOrBlank() || currency.equals("USD", ignoreCase = true) -> 1.0
+            currency == "GBp" || currency.equals("GBX", ignoreCase = true) -> {
+                val gbpPerUsd = fxRatesFromUsd["GBP"]?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+                1.0 / (100.0 * gbpPerUsd)
+            }
+            else -> {
+                val rate = fxRatesFromUsd[currency.uppercase()]?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+                1.0 / rate
+            }
+        }
+    }
+
+    private suspend fun fetchYahooHistory(
+        ticker: String,
+        range: TimeRange,
+        fxRatesFromUsd: Map<String, Double>
+    ): List<ChartPoint> {
         val (yr, yi) = when (range) {
             TimeRange.H1 -> "1d" to "5m"
             TimeRange.D1 -> "1d" to "15m"
@@ -671,11 +701,12 @@ class MarketDataService(private val http: HttpHelper) {
         return runCatching {
             val res = http.getJson(url, retries = 0).asObj()?.obj("chart")?.arr("result")
                 ?.firstOrNull()?.asObj() ?: return emptyList()
+            val toUsdFactor = yahooToUsdFactor(res.obj("meta")?.str("currency"), fxRatesFromUsd) ?: return emptyList()
             val timestamps = res.arr("timestamp")?.mapNotNull { it.asPrim()?.content?.toLongOrNull() } ?: return emptyList()
             val closes = res.obj("indicators")?.arr("quote")?.firstOrNull()?.asObj()?.arr("close") ?: return emptyList()
             val pts = timestamps.indices.mapNotNull { i ->
-                val c = closes.getOrNull(i)?.asPrim()?.content?.toDoubleOrNull() ?: return@mapNotNull null
-                ChartPoint(timestamps[i] * 1000L, c)
+                val c = closes.getOrNull(i)?.asPrim()?.content?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                ChartPoint(timestamps[i] * 1000L, c * toUsdFactor)
             }
             if (range == TimeRange.H1) {
                 val cutoff = (pts.lastOrNull()?.timestampMillis ?: System.currentTimeMillis()) - 3_600_000L

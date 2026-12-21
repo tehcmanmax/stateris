@@ -10,6 +10,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.tehcmanmax.stateris.StaterisApplication
 import io.github.tehcmanmax.stateris.domain.model.SyncInterval
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 class WalletAndAlertSyncWorker(
@@ -21,19 +23,26 @@ class WalletAndAlertSyncWorker(
         val app = applicationContext as? StaterisApplication ?: return Result.failure()
         val repo = app.container.repository
         return try {
+            val prefs = repo.prefs.preferences.first()
+            val discreet = prefs.discreetMode || prefs.biometricLockEnabled
+
             repo.ensureSeeded()
             repo.refreshMarketCatalog(force = true)
 
             val triggeredAlerts = repo.evaluatePriceAlerts()
-            triggeredAlerts.forEach { NotificationHelper.notifyPriceAlert(applicationContext, it) }
+            triggeredAlerts.forEach {
+                NotificationHelper.notifyPriceAlert(applicationContext, it, discreet = discreet)
+            }
 
             val (_, inflows) = repo.syncAllWallets(autoOnly = true)
             inflows.forEachIndexed { idx, ev ->
-                NotificationHelper.notifyInflow(applicationContext, ev, idx)
+                NotificationHelper.notifyInflow(applicationContext, ev, idx, discreet = discreet)
             }
             Result.success()
-        } catch (_: Throwable) {
-            Result.retry()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }
 

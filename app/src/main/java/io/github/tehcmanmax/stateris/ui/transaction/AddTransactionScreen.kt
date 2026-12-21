@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,9 +82,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
 import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
 import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
+
+private val FIAT_QUOTE_CURRENCIES = setOf(
+    "USD", "EUR", "GBP", "CHF", "CAD", "AUD", "JPY", "CNY", "INR", "BRL", "KRW"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,21 +111,23 @@ fun AddTransactionScreen(
     )
 
     var loadedExisting by remember { mutableStateOf<TransactionEntity?>(null) }
-    var selectedPortfolioId by remember { mutableLongStateOf(0L) }
+    var initializedFromExisting by rememberSaveable { mutableStateOf(false) }
+    var selectedPortfolioId by rememberSaveable { mutableLongStateOf(0L) }
     var selectedAsset by remember { mutableStateOf<AssetEntity?>(null) }
-    var way by remember { mutableStateOf(initialWay) }
-    var baseAmount by remember { mutableStateOf("") }
-    var unitPrice by remember { mutableStateOf("") }
-    var quoteTotal by remember { mutableStateOf("") }
-    var quoteCurrency by remember { mutableStateOf("USD") }
-    var feeAmount by remember { mutableStateOf("") }
-    var feeCurrency by remember { mutableStateOf("USD") }
-    var exchangeOrBroker by remember { mutableStateOf("") }
-    var sentFrom by remember { mutableStateOf("MY_WALLET") }
-    var sentTo by remember { mutableStateOf("MY_WALLET") }
-    var notes by remember { mutableStateOf("") }
-    var syncHolding by remember { mutableStateOf(false) }
-    var timestampMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var selectedAssetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var way by rememberSaveable { mutableStateOf(initialWay) }
+    var baseAmount by rememberSaveable { mutableStateOf("") }
+    var unitPrice by rememberSaveable { mutableStateOf("") }
+    var quoteTotal by rememberSaveable { mutableStateOf("") }
+    var quoteCurrency by rememberSaveable { mutableStateOf("USD") }
+    var feeAmount by rememberSaveable { mutableStateOf("") }
+    var feeCurrency by rememberSaveable { mutableStateOf("USD") }
+    var exchangeOrBroker by rememberSaveable { mutableStateOf("") }
+    var sentFrom by rememberSaveable { mutableStateOf("MY_WALLET") }
+    var sentTo by rememberSaveable { mutableStateOf("MY_WALLET") }
+    var notes by rememberSaveable { mutableStateOf("") }
+    var syncHolding by rememberSaveable { mutableStateOf(false) }
+    var timestampMillis by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     var showAssetPicker by remember { mutableStateOf(false) }
@@ -136,42 +146,54 @@ fun AddTransactionScreen(
             val tx = repo.getTransactionById(editTransactionId)
             if (tx != null) {
                 loadedExisting = tx
-                selectedPortfolioId = tx.portfolioId
-                selectedAsset = allAssets.firstOrNull { it.id == tx.assetId }
-                way = tx.way
-                baseAmount = tx.baseAmount
-                quoteTotal = tx.quoteAmount.orEmpty()
-                quoteCurrency = tx.quoteCurrency ?: "USD"
-                feeAmount = tx.feeAmount.orEmpty()
-                feeCurrency = tx.feeCurrency ?: quoteCurrency
-                exchangeOrBroker = tx.exchange ?: tx.broker.orEmpty()
-                sentFrom = tx.sentFrom ?: "MY_WALLET"
-                sentTo = tx.sentTo ?: "MY_WALLET"
-                notes = tx.notes.orEmpty()
-                syncHolding = tx.syncHolding
-                timestampMillis = tx.timestampMillis
-                val q = NumberFormatter.safeBigDecimal(tx.baseAmount)
-                val t = NumberFormatter.safeBigDecimal(tx.quoteAmount)
-                if (q > BigDecimal.ZERO && t > BigDecimal.ZERO) {
-                    unitPrice = t.divide(q, 8, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+                if (!initializedFromExisting) {
+                    initializedFromExisting = true
+                    selectedPortfolioId = tx.portfolioId
+                    selectedAssetId = tx.assetId
+                    selectedAsset = allAssets.firstOrNull { it.id == tx.assetId }
+                    way = tx.way
+                    baseAmount = tx.baseAmount
+                    quoteTotal = tx.quoteAmount.orEmpty()
+                    quoteCurrency = tx.quoteCurrency ?: "USD"
+                    feeAmount = tx.feeAmount.orEmpty()
+                    feeCurrency = tx.feeCurrency ?: quoteCurrency
+                    exchangeOrBroker = tx.exchange ?: tx.broker.orEmpty()
+                    sentFrom = tx.sentFrom ?: "MY_WALLET"
+                    sentTo = tx.sentTo ?: "MY_WALLET"
+                    notes = tx.notes.orEmpty()
+                    syncHolding = tx.syncHolding
+                    timestampMillis = tx.timestampMillis
+                    val q = NumberFormatter.safeBigDecimal(tx.baseAmount)
+                    val t = NumberFormatter.safeBigDecimal(tx.quoteAmount)
+                    if (q > BigDecimal.ZERO && t > BigDecimal.ZERO) {
+                        unitPrice = t.divide(q, 8, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+                    }
+                } else if (selectedAsset == null && allAssets.isNotEmpty()) {
+                    val targetId = selectedAssetId ?: tx.assetId
+                    selectedAsset = allAssets.firstOrNull { it.id == targetId }
                 }
             }
-        } else if (selectedAsset == null && allAssets.isNotEmpty()) {
-            val asset = initialAssetId?.let { id -> allAssets.firstOrNull { it.id == id } }
+        } else if (loadedExisting != null && selectedAsset == null && allAssets.isNotEmpty()) {
+            val targetId = selectedAssetId ?: loadedExisting!!.assetId
+            selectedAsset = allAssets.firstOrNull { it.id == targetId }
+        } else if (editTransactionId == null && selectedAsset == null && allAssets.isNotEmpty()) {
+            val asset = (selectedAssetId ?: initialAssetId)?.let { id -> allAssets.firstOrNull { it.id == id } }
                 ?: allAssets.firstOrNull { it.id == "bitcoin" }
                 ?: allAssets.first()
             selectedAsset = asset
+            selectedAssetId = asset.id
             if (unitPrice.isEmpty() && asset.currentPriceUsd > 0.0) {
                 unitPrice = BigDecimal.valueOf(asset.currentPriceUsd).setScale(6, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
             }
         }
     }
 
-    fun recalcTotal(qtyStr: String, priceStr: String) {
+    fun recalcTotal(qtyStr: String, priceStr: String, currencyCode: String = quoteCurrency) {
         val q = qtyStr.replace(",", ".").toBigDecimalOrNull()
         val p = priceStr.replace(",", ".").toBigDecimalOrNull()
         if (q != null && p != null) {
-            quoteTotal = q.multiply(p).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            val scale = if (currencyCode.uppercase() in FIAT_QUOTE_CURRENCIES) 2 else 8
+            quoteTotal = q.multiply(p).setScale(scale, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
         }
     }
 
@@ -359,7 +381,10 @@ fun AddTransactionScreen(
                     listOf("USD", "EUR", "GBP", "CHF", "USDT", "USDC", "BTC", "ETH").forEach { code ->
                         FilterChip(
                             selected = quoteCurrency == code,
-                            onClick = { quoteCurrency = code },
+                            onClick = {
+                                quoteCurrency = code
+                                recalcTotal(baseAmount, unitPrice, code)
+                            },
                             label = { Text(code, style = MaterialTheme.typography.labelSmall) },
                             colors = staterisChipColors(),
                             border = staterisChipBorder(quoteCurrency == code)
@@ -472,8 +497,12 @@ fun AddTransactionScreen(
                 Text(msg, color = ext.loss, style = MaterialTheme.typography.bodySmall)
             }
 
+            var isSaving by remember { mutableStateOf(false) }
+
             Button(
+                enabled = !isSaving,
                 onClick = {
+                    if (isSaving) return@Button
                     val asset = selectedAsset
                     val qtyDec = baseAmount.trim().replace(",", ".").toBigDecimalOrNull()
                     if (asset == null) {
@@ -492,34 +521,41 @@ fun AddTransactionScreen(
                         ?.takeIf { it > BigDecimal.ZERO }?.stripTrailingZeros()?.toPlainString()
                     val isTrad = asset.type in setOf(AssetType.STOCK, AssetType.FUND, AssetType.COMMODITY, AssetType.INDEX)
 
+                    isSaving = true
+                    errorMsg = null
                     scope.launch {
-                        val pid = if (selectedPortfolioId > 0L) selectedPortfolioId else repo.getDefaultPortfolioId()
-                        repo.ensureAssetExists(asset)
-                        val entity = (loadedExisting ?: TransactionEntity(
-                            portfolioId = pid,
-                            assetId = asset.id,
-                            way = way,
-                            baseAmount = qtyDec.stripTrailingZeros().toPlainString()
-                        )).copy(
-                            portfolioId = pid,
-                            assetId = asset.id,
-                            way = way,
-                            baseAmount = qtyDec.stripTrailingZeros().toPlainString(),
-                            quoteAmount = totalClean,
-                            quoteCurrency = if (totalClean != null) quoteCurrency else null,
-                            unitPriceUsd = if (quoteCurrency == "USD") unitClean else null,
-                            feeAmount = feeClean,
-                            feeCurrency = if (feeClean != null) feeCurrency.ifBlank { quoteCurrency } else null,
-                            exchange = if (!isTrad) exchangeOrBroker.trim().ifEmpty { null } else null,
-                            broker = if (isTrad) exchangeOrBroker.trim().ifEmpty { null } else null,
-                            sentFrom = if (way in setOf(TransactionWay.TRANSFER, TransactionWay.DEPOSIT, TransactionWay.WITHDRAW)) sentFrom.trim().ifEmpty { null } else loadedExisting?.sentFrom,
-                            sentTo = if (way in setOf(TransactionWay.TRANSFER, TransactionWay.DEPOSIT, TransactionWay.WITHDRAW)) sentTo.trim().ifEmpty { null } else loadedExisting?.sentTo,
-                            notes = notes.trim().ifEmpty { null },
-                            syncHolding = syncHolding,
-                            timestampMillis = timestampMillis
-                        )
-                        repo.saveTransaction(entity, isEdit = loadedExisting != null)
-                        onDone()
+                        try {
+                            val pid = if (selectedPortfolioId > 0L) selectedPortfolioId else repo.getDefaultPortfolioId()
+                            repo.ensureAssetExists(asset)
+                            val entity = (loadedExisting ?: TransactionEntity(
+                                portfolioId = pid,
+                                assetId = asset.id,
+                                way = way,
+                                baseAmount = qtyDec.stripTrailingZeros().toPlainString()
+                            )).copy(
+                                portfolioId = pid,
+                                assetId = asset.id,
+                                way = way,
+                                baseAmount = qtyDec.stripTrailingZeros().toPlainString(),
+                                quoteAmount = totalClean,
+                                quoteCurrency = if (totalClean != null) quoteCurrency else null,
+                                unitPriceUsd = if (quoteCurrency == "USD") unitClean else null,
+                                feeAmount = feeClean,
+                                feeCurrency = if (feeClean != null) feeCurrency.ifBlank { quoteCurrency } else null,
+                                exchange = if (!isTrad) exchangeOrBroker.trim().ifEmpty { null } else null,
+                                broker = if (isTrad) exchangeOrBroker.trim().ifEmpty { null } else null,
+                                sentFrom = if (way in setOf(TransactionWay.TRANSFER, TransactionWay.DEPOSIT, TransactionWay.WITHDRAW)) sentFrom.trim().ifEmpty { null } else loadedExisting?.sentFrom,
+                                sentTo = if (way in setOf(TransactionWay.TRANSFER, TransactionWay.DEPOSIT, TransactionWay.WITHDRAW)) sentTo.trim().ifEmpty { null } else loadedExisting?.sentTo,
+                                notes = notes.trim().ifEmpty { null },
+                                syncHolding = syncHolding,
+                                timestampMillis = timestampMillis
+                            )
+                            repo.saveTransaction(entity, isEdit = loadedExisting != null)
+                            onDone()
+                        } catch (e: Exception) {
+                            errorMsg = e.message ?: "Failed to save transaction."
+                            isSaving = false
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -601,6 +637,7 @@ fun AddTransactionScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     selectedAsset = item
+                                    selectedAssetId = item.id
                                     if (item.currentPriceUsd > 0.0) {
                                         unitPrice = BigDecimal.valueOf(item.currentPriceUsd)
                                             .setScale(6, RoundingMode.HALF_UP)
@@ -635,12 +672,18 @@ fun AddTransactionScreen(
     }
 
     if (showDatePicker) {
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = timestampMillis)
+        val zone = ZoneId.systemDefault()
+        val currentLocal = Instant.ofEpochMilli(timestampMillis).atZone(zone)
+        val initialUtcMidnight = currentLocal.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMidnight)
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { timestampMillis = it }
+                    pickerState.selectedDateMillis?.let { selectedUtcMillis ->
+                        val pickedDate = Instant.ofEpochMilli(selectedUtcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                        timestampMillis = pickedDate.atTime(currentLocal.toLocalTime()).atZone(zone).toInstant().toEpochMilli()
+                    }
                     showDatePicker = false
                 }) { Text("OK") }
             },
@@ -711,11 +754,12 @@ fun AddTransactionScreen(
                                 symbol = sym,
                                 name = nm.ifBlank { sym },
                                 type = type,
-                                priceUsd = pr.replace(",", ".").toDoubleOrNull() ?: 0.0,
+                                priceUsd = pr.trim().replace(",", ".").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
                                 contractAddress = contract.takeIf { it.isNotBlank() },
                                 blockchain = if (contract.isNotBlank()) chain else null
                             )
                             selectedAsset = created
+                            selectedAssetId = created.id
                             if (created.currentPriceUsd > 0) unitPrice = created.currentPriceUsd.toString()
                             showCustomAssetDialog = false
                         }

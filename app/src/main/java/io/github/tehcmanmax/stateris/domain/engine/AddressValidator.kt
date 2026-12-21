@@ -40,10 +40,10 @@ object AddressValidator {
                     )
                 )
             }
-            if (btcBech32Regex.matches(addr) || btcLegacyRegex.matches(addr)) {
+            if ((btcBech32Regex.matches(addr) && isSingleCaseBech32(addr)) || btcLegacyRegex.matches(addr)) {
                 add(Blockchain.BITCOIN)
             }
-            if (ltcBech32Regex.matches(addr) || ltcLegacyRegex.matches(addr)) {
+            if ((ltcBech32Regex.matches(addr) && isSingleCaseBech32(addr)) || ltcLegacyRegex.matches(addr)) {
                 add(Blockchain.LITECOIN)
             }
             if (tronRegex.matches(addr)) {
@@ -55,14 +55,7 @@ object AddressValidator {
             if (dogeRegex.matches(addr)) {
                 add(Blockchain.DOGECOIN)
             }
-            if (solanaRegex.matches(addr) &&
-                !addr.startsWith("0x") &&
-                !addr.startsWith("bc1", ignoreCase = true) &&
-                !addr.startsWith("ltc1", ignoreCase = true) &&
-                !tronRegex.matches(addr) &&
-                !xrpRegex.matches(addr) &&
-                !btcLegacyRegex.matches(addr)
-            ) {
+            if (isValidSolanaAddress(addr)) {
                 add(Blockchain.SOLANA)
             }
         }
@@ -81,6 +74,24 @@ object AddressValidator {
         // Bitcoin WIF private key
         if (Regex("^[5KL][1-9A-HJ-NP-Za-km-z]{50,51}$").matches(trimmed)) {
             return true
+        }
+        // BIP-32/44/49/84 extended private keys (total Base58 length >= 100)
+        if (Regex("^(xprv|yprv|zprv|tprv|uprv|vprv|Ltpv|Mtpv)[1-9A-HJ-NP-Za-km-z]{96,}$").matches(trimmed)) {
+            return true
+        }
+        // Solana CLI JSON byte-array keypairs (32-byte seed or 64-byte keypair)
+        if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            val inner = trimmed.substring(1, trimmed.length - 1).trim()
+            if (inner.isNotEmpty()) {
+                val parts = inner.split(",")
+                if (parts.size == 32 || parts.size == 64) {
+                    val allValidBytes = parts.all { part ->
+                        val value = part.trim().toIntOrNull()
+                        value != null && value in 0..255
+                    }
+                    if (allValidBytes) return true
+                }
+            }
         }
         return false
     }
@@ -113,7 +124,7 @@ object AddressValidator {
                 }
             }
             chain == Blockchain.BITCOIN -> {
-                if (btcBech32Regex.matches(trimmed)) {
+                if (btcBech32Regex.matches(trimmed) && isSingleCaseBech32(trimmed)) {
                     AddressValidationResult(true, trimmed.lowercase(), null, detected)
                 } else if (btcLegacyRegex.matches(trimmed) && verifyBase58CheckIfPossible(trimmed)) {
                     AddressValidationResult(true, trimmed, null, detected)
@@ -126,9 +137,9 @@ object AddressValidator {
                 }
             }
             chain == Blockchain.LITECOIN -> {
-                if (ltcBech32Regex.matches(trimmed)) {
+                if (ltcBech32Regex.matches(trimmed) && isSingleCaseBech32(trimmed)) {
                     AddressValidationResult(true, trimmed.lowercase(), null, detected)
-                } else if (ltcLegacyRegex.matches(trimmed)) {
+                } else if (ltcLegacyRegex.matches(trimmed) && verifyBase58CheckIfPossible(trimmed)) {
                     AddressValidationResult(true, trimmed, null, detected)
                 } else {
                     AddressValidationResult(
@@ -139,18 +150,18 @@ object AddressValidator {
                 }
             }
             chain == Blockchain.SOLANA -> {
-                if (solanaRegex.matches(trimmed)) {
+                if (isValidSolanaAddress(trimmed)) {
                     AddressValidationResult(true, trimmed, null, detected)
                 } else {
                     AddressValidationResult(
                         false, trimmed,
-                        "Invalid Solana address (expected 32–44 Base58 characters).",
+                        "Invalid Solana address (expected 32-byte Base58 public key).",
                         detected
                     )
                 }
             }
             chain == Blockchain.TRON -> {
-                if (tronRegex.matches(trimmed)) {
+                if (tronRegex.matches(trimmed) && verifyBase58CheckIfPossible(trimmed)) {
                     AddressValidationResult(true, trimmed, null, detected)
                 } else {
                     AddressValidationResult(
@@ -172,7 +183,7 @@ object AddressValidator {
                 }
             }
             chain == Blockchain.DOGECOIN -> {
-                if (dogeRegex.matches(trimmed)) {
+                if (dogeRegex.matches(trimmed) && verifyBase58CheckIfPossible(trimmed)) {
                     AddressValidationResult(true, trimmed, null, detected)
                 } else {
                     AddressValidationResult(
@@ -191,6 +202,12 @@ object AddressValidator {
         return if (clean.length <= prefixLen + suffixLen + 3) clean
         else "${clean.take(prefixLen)}…${clean.takeLast(suffixLen)}"
     }
+
+    private fun isSingleCaseBech32(input: String): Boolean =
+        input == input.lowercase() || input == input.uppercase()
+
+    private fun isValidSolanaAddress(addr: String): Boolean =
+        solanaRegex.matches(addr) && decodeBase58(addr)?.size == 32
 
     private fun verifyBase58CheckIfPossible(input: String): Boolean {
         val decoded = decodeBase58(input) ?: return false

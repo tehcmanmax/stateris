@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
@@ -56,6 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -186,6 +189,45 @@ fun PortfolioScreen(
                 }
             }
 
+            state.refreshError?.let { errorMessage ->
+                item(key = "refresh_error") {
+                    StaterisCard(
+                        cornerRadius = 8.dp,
+                        containerColor = ext.lossBg,
+                        borderColor = ext.loss.copy(alpha = 0.35f),
+                        contentPadding = PaddingValues(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
+                        onClick = { viewModel.dismissRefreshError() }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.loss,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { viewModel.dismissRefreshError() },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss refresh error",
+                                    tint = ext.loss,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Empty / First-launch Welcome Experience
             if (state.isLoaded && state.summary.transactionCount == 0) {
                 item(key = "welcome") {
@@ -214,7 +256,8 @@ fun PortfolioScreen(
                 item(key = "kpi_strip") {
                     val s = state.summary
                     val allTimeColor = if (s.totalPnlUsd.signum() >= 0) ext.gain else ext.loss
-                    val realizedColor = if (s.realizedPnlUsd.signum() >= 0) ext.gain else ext.loss
+                    val realizedTotal = s.realizedPnlUsd + s.totalIncomeUsd
+                    val realizedColor = if (realizedTotal.signum() >= 0) ext.gain else ext.loss
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -224,20 +267,44 @@ fun PortfolioScreen(
                             value = NumberFormatter.formatMoney(s.totalPnlUsd, currency, rate, discreet, showPlus = true, compact = true),
                             sublabel = if (discreet) "•••" else NumberFormatter.formatPercent(s.totalPnlPct),
                             valueColor = allTimeColor,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (discreet) {
+                                        Modifier.semantics(mergeDescendants = true) {
+                                            contentDescription = "All-time profit and loss hidden, discreet mode active"
+                                        }
+                                    } else Modifier
+                                )
                         )
                         MetricTile(
                             label = "Cost Basis",
                             value = NumberFormatter.formatMoney(s.totalCostBasisUsd, currency, rate, discreet, compact = true),
                             sublabel = state.prefs.costBasisMethod.name,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (discreet) {
+                                        Modifier.semantics(mergeDescendants = true) {
+                                            contentDescription = "Cost basis hidden, discreet mode active"
+                                        }
+                                    } else Modifier
+                                )
                         )
                         MetricTile(
                             label = "Realized",
-                            value = NumberFormatter.formatMoney(s.realizedPnlUsd + s.totalIncomeUsd, currency, rate, discreet, showPlus = true, compact = true),
+                            value = NumberFormatter.formatMoney(realizedTotal, currency, rate, discreet, showPlus = true, compact = true),
                             sublabel = "${s.holdings.size} assets",
-                            valueColor = if ((s.realizedPnlUsd + s.totalIncomeUsd).signum() == 0) MaterialTheme.colorScheme.onSurface else realizedColor,
-                            modifier = Modifier.weight(1f)
+                            valueColor = if (realizedTotal.signum() == 0) MaterialTheme.colorScheme.onSurface else realizedColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (discreet) {
+                                        Modifier.semantics(mergeDescendants = true) {
+                                            contentDescription = "Realized profit and loss hidden, discreet mode active"
+                                        }
+                                    } else Modifier
+                                )
                         )
                     }
                 }
@@ -540,16 +607,30 @@ private fun HeroBalanceCard(
             style = MaterialTheme.typography.displaySmall.tnum(),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (discreet) {
+                Modifier.semantics { contentDescription = "Balance hidden, discreet mode active" }
+            } else Modifier
         )
         Spacer(Modifier.height(8.dp))
+        val direction = if (deltaPct >= 0.0) "Up" else "Down"
+        val pctDesc = "%.2f percent".format(java.util.Locale.US, kotlin.math.abs(deltaPct))
+        val changeContentDesc = if (discreet) {
+            "$direction $pctDesc, amount hidden, discreet mode active"
+        } else {
+            val absAmtText = NumberFormatter.formatMoney(kotlin.math.abs(deltaUsd), currency, rate, discreet = false)
+            "$direction $absAmtText, $pctDesc"
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ChangePill(
                 percent = deltaPct,
-                amountText = NumberFormatter.formatMoney(deltaUsd, currency, rate, discreet, showPlus = true)
+                amountText = NumberFormatter.formatMoney(deltaUsd, currency, rate, discreet, showPlus = true),
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = changeContentDesc
+                }
             )
             if (scrubbed == null) {
                 Text(
@@ -659,16 +740,28 @@ private fun HoldingRowCard(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (discreet) {
+                        Modifier.semantics {
+                            contentDescription = "${holding.symbol} balance hidden, discreet mode active"
+                        }
+                    } else Modifier
                 )
                 Spacer(Modifier.height(2.dp))
                 val pnlText = NumberFormatter.formatMoney(holding.unrealizedPnlUsd, currency, rate, discreet, showPlus = true, compact = true)
+                val pnlContentDesc = if (discreet) {
+                    "${holding.symbol} profit and loss hidden, discreet mode active"
+                } else {
+                    val dir = if (isPnlPos) "Up" else "Down"
+                    "$dir %.2f percent".format(java.util.Locale.US, kotlin.math.abs(holding.unrealizedPnlPct))
+                }
                 Text(
                     text = if (discreet) "•••" else "$pnlText (${NumberFormatter.formatPercent(holding.unrealizedPnlPct)})",
                     style = MaterialTheme.typography.labelSmall.tnum(),
                     color = if (holding.costBasisUsd.signum() == 0) ext.textMuted else if (isPnlPos) ext.gain else ext.loss,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { contentDescription = pnlContentDesc }
                 )
             }
         }

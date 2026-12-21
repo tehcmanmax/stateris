@@ -30,7 +30,8 @@ data class HoldingSummary(
     val primarySource: String?,
     val isWatched: Boolean,
     /** True when no live quote exists and [currentPriceUsd] is the last trade price (or average cost). */
-    val isPriceEstimated: Boolean = false
+    val isPriceEstimated: Boolean = false,
+    val oversellCount: Int = 0
 ) {
     val totalPnlUsd: BigDecimal get() = unrealizedPnlUsd + realizedPnlUsd + totalIncomeUsd
 }
@@ -50,7 +51,8 @@ data class PortfolioSummary(
     val totalFeesUsd: BigDecimal = BigDecimal.ZERO,
     val holdings: List<HoldingSummary> = emptyList(),
     val closedHoldings: List<HoldingSummary> = emptyList(),
-    val transactionCount: Int = 0
+    val transactionCount: Int = 0,
+    val oversellCount: Int = 0
 )
 
 data class ChartPoint(

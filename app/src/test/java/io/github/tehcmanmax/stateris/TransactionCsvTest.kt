@@ -288,4 +288,117 @@ class TransactionCsvTest {
         assertEquals(listOf(11L), deleteIds)
         assertEquals(listOf(10L), clearParentIds)
     }
+
+    @Test
+    fun `neutralizes spreadsheet formula injection in text fields while leaving numeric columns untouched`() {
+        val btc = AssetEntity(id = "bitcoin", symbol = "BTC", name = "Bitcoin", type = AssetType.CRYPTO)
+        val txs = listOf(
+            TransactionEntity(
+                id = 1,
+                portfolioId = 1,
+                assetId = "bitcoin",
+                way = TransactionWay.BUY,
+                baseAmount = "0.5",
+                quoteAmount = "30000.00",
+                quoteCurrency = "USD",
+                feeAmount = "12.50",
+                feeCurrency = "USD",
+                exchange = "+cmd|' /C calc'!A0",
+                sentFrom = "-1+1",
+                sentTo = "@IMPORT(\"http://evil\")",
+                broker = "\t=HYPERLINK(\"http://evil\")",
+                notes = "=SUM(A1:A2)",
+                timestampMillis = 1_778_000_000_000L
+            ),
+            TransactionEntity(
+                id = 2,
+                portfolioId = 1,
+                assetId = "bitcoin",
+                way = TransactionWay.SELL,
+                baseAmount = "0.25",
+                quoteAmount = "18000.00",
+                quoteCurrency = "USD",
+                exchange = "Kraken",
+                notes = "  =1+1",
+                timestampMillis = 1_778_100_000_000L
+            )
+        )
+
+        val exported = TransactionCsvExporter.exportTransactionsCsv(txs, mapOf("bitcoin" to btc))
+        // Exported CSV itself neutralizes formula triggers with a leading single quote
+        assertTrue(exported.contains("'+cmd|' /C calc'!A0"))
+        assertTrue(exported.contains("'-1+1"))
+        assertTrue(exported.contains("'@IMPORT(\"\"http://evil\"\")"))
+        assertTrue(exported.contains("'\t=HYPERLINK(\"\"http://evil\"\")"))
+        assertTrue(exported.contains("'=SUM(A1:A2)"))
+        assertTrue(exported.contains("'  =1+1"))
+
+        val parsed = TransactionCsvParser.parse(exported, "formula-safe.csv")
+
+        assertTrue(parsed.warnings.isEmpty())
+        assertEquals(2, parsed.rows.size)
+
+        val row0 = parsed.rows[0]
+        // Round-tripping strips the single neutralization quote so fields and dedup keys stay clean
+        assertEquals("+cmd|' /C calc'!A0", row0.exchange)
+        assertEquals("-1+1", row0.sentFrom)
+        assertEquals("@IMPORT(\"http://evil\")", row0.sentTo)
+        assertEquals("\t=HYPERLINK(\"http://evil\")", row0.broker)
+        assertEquals("=SUM(A1:A2)", row0.notes)
+
+        // Numeric fields are untouched
+        assertEquals("0.5", row0.baseAmount)
+        assertEquals("30000", row0.quoteAmount)
+        assertEquals("12.5", row0.feeAmount)
+
+        val row1 = parsed.rows[1]
+        assertEquals("Kraken", row1.exchange)
+        assertEquals("  =1+1", row1.notes)
+        assertEquals("0.25", row1.baseAmount)
+        assertEquals("18000", row1.quoteAmount)
+
+        // Re-importing the same export detects duplicates via matching dedup keys
+        val reimported = TransactionCsvParser.parse(
+            exported,
+            "formula-safe.csv",
+            existingExternalIds = parsed.rows.map { it.dedupKey }.toSet()
+        )
+        assertEquals(2, reimported.duplicateCount)
+    }
+
+    @Test
+    fun `parses European decimal with leading zero and semicolon delimiter decimals`() {
+        val commaCsv = """
+            Date,Way,Base amount,Base currency (name),Quote amount,Quote currency
+            2026-07-01T12:00:00Z,BUY,"0,125",BTC,12000,USD
+        """.trimIndent()
+        val commaPreview = TransactionCsvParser.parse(commaCsv, "eu-comma.csv")
+        assertTrue(commaPreview.warnings.isEmpty())
+        assertEquals("0.125", commaPreview.rows.single().baseAmount)
+
+        val semiCsv = """
+            Date;Way;Base amount;Base currency (name);Quote amount;Quote currency
+            2026-07-01 12:00:00;BUY;0,125;BTC;1,250;USD
+        """.trimIndent()
+        val semiPreview = TransactionCsvParser.parse(semiCsv, "eu-semi.csv")
+        assertTrue(semiPreview.warnings.isEmpty())
+        assertEquals("0.125", semiPreview.rows.single().baseAmount)
+        assertEquals("1.25", semiPreview.rows.single().quoteAmount)
+    }
+
+    @Test
+    fun `parses unquoted mid-field quote and space-separated trailing Z timestamp`() {
+        val csv = """
+            Date,Way,Base amount,Base currency (name),Quote amount,Quote currency,Notes
+            2026-05-15 10:30:00Z,BUY,1.5,ETH,4200,USD,Hardware 24" monitor promo
+            2026-05-16 11:00:00Z,BUY,0.5,BTC,50000,USD,Second row intact
+        """.trimIndent()
+        val preview = TransactionCsvParser.parse(csv, "mid-quote-z.csv")
+        assertTrue(preview.warnings.isEmpty())
+        assertEquals(2, preview.rows.size)
+        assertEquals(1_778_841_000_000L, preview.rows[0].timestampMillis)
+        assertEquals("Hardware 24\" monitor promo", preview.rows[0].notes)
+        assertEquals("BTC", preview.rows[1].baseSymbol)
+        assertEquals("Second row intact", preview.rows[1].notes)
+    }
 }

@@ -1,6 +1,8 @@
 package io.github.tehcmanmax.stateris.domain.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
 
 data class ParsedCsvRow(
     val lineNumber: Int,
@@ -50,15 +52,47 @@ data class CsvImportPreview(
 
 @Serializable
 data class BackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = BackupIntegrity.CURRENT_BACKUP_SCHEMA_VERSION,
     val exportedAtIso: String,
     val appVersion: String,
     val portfolios: List<BackupPortfolio> = emptyList(),
     val assets: List<BackupAsset> = emptyList(),
     val transactions: List<BackupTransaction> = emptyList(),
     val wallets: List<BackupWallet> = emptyList(),
-    val alerts: List<BackupAlert> = emptyList()
+    val alerts: List<BackupAlert> = emptyList(),
+    val integritySha256: String? = null
 )
+
+object BackupIntegrity {
+    const val CURRENT_BACKUP_SCHEMA_VERSION = 1
+
+    private val canonicalJson = Json {
+        encodeDefaults = true
+        prettyPrint = false
+    }
+
+    fun computeChecksum(payload: BackupPayload): String {
+        val normalized = payload.copy(integritySha256 = null)
+        val encoded = canonicalJson.encodeToString(BackupPayload.serializer(), normalized)
+        val digest = MessageDigest.getInstance("SHA-256").digest(encoded.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun verify(payload: BackupPayload) {
+        if (payload.schemaVersion > CURRENT_BACKUP_SCHEMA_VERSION) {
+            throw IllegalArgumentException(
+                "Unsupported backup schema version ${payload.schemaVersion} (max supported: $CURRENT_BACKUP_SCHEMA_VERSION)"
+            )
+        }
+        val expected = payload.integritySha256 ?: return
+        val actual = computeChecksum(payload)
+        if (!actual.equals(expected.trim(), ignoreCase = true)) {
+            throw IllegalArgumentException(
+                "Backup integrity check failed: file may be corrupted or modified"
+            )
+        }
+    }
+}
 
 @Serializable
 data class BackupPortfolio(
@@ -109,7 +143,10 @@ data class BackupTransaction(
     val timestampMillis: Long,
     val walletId: Long? = null,
     val externalTxId: String? = null,
-    val isAutoDetected: Boolean = false
+    val isAutoDetected: Boolean = false,
+    val txHash: String? = null,
+    val walletAddress: String? = null,
+    val walletBlockchain: String? = null
 )
 
 @Serializable

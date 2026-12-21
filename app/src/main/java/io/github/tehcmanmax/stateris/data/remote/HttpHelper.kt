@@ -109,15 +109,19 @@ class HttpHelper(context: Context) {
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    response.use { res ->
-                        val text = res.body.string()
-                        if (!res.isSuccessful) {
-                            if (cont.isActive) {
-                                cont.resumeWithException(HttpStatusException(res.code, text.take(200)))
+                    try {
+                        response.use { res ->
+                            val text = res.body.string()
+                            if (!res.isSuccessful) {
+                                if (cont.isActive) {
+                                    cont.resumeWithException(HttpStatusException(res.code, text.take(200)))
+                                }
+                                return
                             }
-                            return
+                            if (cont.isActive) cont.resume(text)
                         }
-                        if (cont.isActive) cont.resume(text)
+                    } catch (e: Throwable) {
+                        if (cont.isActive) cont.resumeWithException(e)
                     }
                 }
             })

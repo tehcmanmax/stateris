@@ -139,11 +139,12 @@ object TransactionCsvParser {
             if (fields.all { it.isBlank() }) continue
 
             fun get(idx: Int): String? = if (idx in fields.indices) fields[idx].trim().takeIf { it.isNotEmpty() } else null
+            fun getText(idx: Int): String? = get(idx)?.let { unneutralizeCsvFormula(it) }?.takeIf { it.isNotEmpty() }
 
             val dateRaw = get(iDate)
             val wayRaw = get(iWay)
             val baseAmtRaw = get(iBaseAmt)
-            val baseCurRaw = get(iBaseCur)
+            val baseCurRaw = getText(iBaseCur)
 
             // Skip example/comment rows gracefully
             if (dateRaw?.startsWith("#") == true || dateRaw?.startsWith("//") == true) continue
@@ -159,7 +160,7 @@ object TransactionCsvParser {
                 continue
             }
 
-            val baseAmtDec = parseNumber(baseAmtRaw)
+            val baseAmtDec = parseNumber(baseAmtRaw, delimiter)
             if (baseAmtDec == null || baseAmtDec.compareTo(BigDecimal.ZERO) <= 0) {
                 warnings.add(CsvImportWarning(lineNo, "Base amount must be > 0 (got '${baseAmtRaw.orEmpty()}').", fields.joinToString(",")))
                 continue
@@ -170,9 +171,14 @@ object TransactionCsvParser {
                 warnings.add(CsvImportWarning(lineNo, "Unknown transaction type '${wayRaw.orEmpty()}' — row skipped.", fields.joinToString(",")))
                 continue
             }
+            val exchange = getText(iExchange)
+            val sentFrom = getText(iSentFrom)
+            val sentTo = getText(iSentTo)
+            val broker = getText(iBroker)
+            val notes = getText(iNotes)
             // A negative amount on an incoming type (common in generic exports) is really an outflow.
             val isNegative = baseAmtRaw?.trim()?.startsWith("-") == true
-            val way = resolveWay(parsedWay, get(iSentFrom)).let { w ->
+            val way = resolveWay(parsedWay, sentFrom).let { w ->
                 when {
                     !isNegative -> w
                     w == TransactionWay.BUY -> if (iWay >= 0) w else TransactionWay.SELL
@@ -183,8 +189,8 @@ object TransactionCsvParser {
             val (symbol, name) = splitCurrencyAndName(baseCurRaw)
             val baseType = AssetType.parse(get(iBaseType) ?: inferAssetType(symbol))
 
-            val rawQuoteAmt = parseNumber(get(iQuoteAmt))
-            val rawUnitPrice = parseNumber(get(iUnitPrice))
+            val rawQuoteAmt = parseNumber(get(iQuoteAmt), delimiter)
+            val rawUnitPrice = parseNumber(get(iUnitPrice), delimiter)
             val computedQuoteAmt = when {
                 rawQuoteAmt != null && rawQuoteAmt > BigDecimal.ZERO -> rawQuoteAmt.stripTrailingZeros().toPlainString()
                 rawUnitPrice != null && rawUnitPrice > BigDecimal.ZERO ->
@@ -193,13 +199,8 @@ object TransactionCsvParser {
             }
 
             val quoteCur = get(iQuoteCur)?.let { splitCurrencyAndName(it).first } ?: if (computedQuoteAmt != null) "USD" else null
-            val feeAmt = parseNumber(get(iFeeAmt))?.takeIf { it > BigDecimal.ZERO }?.stripTrailingZeros()?.toPlainString()
+            val feeAmt = parseNumber(get(iFeeAmt), delimiter)?.takeIf { it > BigDecimal.ZERO }?.stripTrailingZeros()?.toPlainString()
             val feeCur = get(iFeeCur)?.let { splitCurrencyAndName(it).first }
-            val exchange = get(iExchange)
-            val sentFrom = get(iSentFrom)
-            val sentTo = get(iSentTo)
-            val broker = get(iBroker)
-            val notes = get(iNotes)
             val syncRaw = get(iSync)?.lowercase()
             val sync = syncRaw in setOf("true", "1", "yes", "y", "ja", "wahr")
             // With an explicit sync column, follow it. Without one, a crypto-for-crypto trade
@@ -347,7 +348,21 @@ object TransactionCsvParser {
         return -1
     }
 
-    private fun parseNumber(raw: String?): BigDecimal? {
+    private val formulaTriggerChars = setOf('=', '+', '-', '@', '\t', '\r')
+
+    private fun unneutralizeCsvFormula(value: String): String {
+        if (value.length >= 2 && value[0] == '\'') {
+            val rest = value.substring(1)
+            val firstRaw = rest[0]
+            val firstTrimmed = rest.trimStart().firstOrNull()
+            if (firstRaw in formulaTriggerChars || (firstTrimmed != null && firstTrimmed in formulaTriggerChars)) {
+                return rest
+            }
+        }
+        return value
+    }
+
+    private fun parseNumber(raw: String?, delimiter: Char = ','): BigDecimal? {
         if (raw.isNullOrBlank()) return null
         val cleaned = raw.trim()
             .replace("$", "")
@@ -364,8 +379,11 @@ object TransactionCsvParser {
                 }
             }
             cleaned.contains(',') && cleaned.count { it == ',' } == 1 -> {
+                val beforeComma = cleaned.substringBefore(',')
+                val beforeDigits = beforeComma.trimStart('-', '+')
                 val afterComma = cleaned.substringAfter(',')
-                if (afterComma.length == 3 && cleaned.substringBefore(',').length <= 3) {
+                val isLeadingZeroOrEmpty = beforeDigits.isEmpty() || beforeDigits == "0" || beforeDigits.startsWith("0")
+                if (delimiter != ';' && !isLeadingZeroOrEmpty && afterComma.length == 3 && beforeDigits.length <= 3) {
                     cleaned.replace(",", "")
                 } else {
                     cleaned.replace(",", ".")
@@ -401,7 +419,7 @@ object TransactionCsvParser {
         // Explicit UTC suffix, otherwise no zone: treat as the phone's local time.
         val isUtc = s.endsWith(" UTC") || s.endsWith(" GMT") || s.endsWith("Z")
         val zone: ZoneId = if (isUtc) ZoneOffset.UTC else ZoneId.systemDefault()
-        val withoutUtc = s.removeSuffix(" UTC").removeSuffix(" GMT").trim()
+        val withoutUtc = s.removeSuffix(" UTC").removeSuffix(" GMT").removeSuffix("Z").trim()
         for (fmt in dateTimePatterns) {
             runCatching {
                 return LocalDateTime.parse(withoutUtc, fmt).atZone(zone).toInstant().toEpochMilli()
@@ -464,7 +482,7 @@ object TransactionCsvParser {
                 }
             } else {
                 when (ch) {
-                    '"' -> inQuotes = true
+                    '"' -> if (field.isEmpty()) inQuotes = true else field.append('"')
                     delimiter -> {
                         currentRow.add(field.toString())
                         field.clear()

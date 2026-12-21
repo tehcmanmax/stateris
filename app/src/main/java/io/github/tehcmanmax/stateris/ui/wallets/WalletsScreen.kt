@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +45,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -107,6 +113,7 @@ fun WalletsScreen(
     var inspectWallet by remember { mutableStateOf<TrackedWalletEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<TrackedWalletEntity?>(null) }
     var bannerMessage by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val currency = prefs.displayCurrency
     val rate = health.rateFor(currency)
@@ -114,11 +121,22 @@ fun WalletsScreen(
     val totalOnChainUsd = wallets.sumOf { it.lastEstimatedValueUsd }
     val assetsById = remember(assets) { assets.associateBy { it.id } }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding(),
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = bottomPadding.calculateBottomPadding())
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -148,7 +166,7 @@ fun WalletsScreen(
                             onClick = {
                                 scope.launch {
                                     val (results, inflows) = repo.syncAllWallets(autoOnly = false)
-                                    inflows.forEachIndexed { i, ev -> NotificationHelper.notifyInflow(context, ev, i) }
+                                    inflows.forEachIndexed { i, ev -> NotificationHelper.notifyInflow(context, ev, i, discreet = prefs.discreetMode || prefs.biometricLockEnabled) }
                                     val totalIn = results.sumOf { it.newInflows }
                                     val totalOut = results.sumOf { it.newOutflows }
                                     val errors = results.count { it.error != null }
@@ -254,7 +272,7 @@ fun WalletsScreen(
                     onSync = {
                         scope.launch {
                             val (res, inflows) = repo.syncWallet(wallet.id)
-                            inflows.forEachIndexed { i, ev -> NotificationHelper.notifyInflow(context, ev, i) }
+                            inflows.forEachIndexed { i, ev -> NotificationHelper.notifyInflow(context, ev, i, discreet = prefs.discreetMode || prefs.biometricLockEnabled) }
                             bannerMessage = if (res.error != null) {
                                 "${wallet.label}: ${res.error}"
                             } else {
@@ -289,6 +307,7 @@ fun WalletsScreen(
                 }
             }
         }
+    }
     }
 
     // Add Wallet Bottom Sheet
@@ -469,51 +488,74 @@ fun WalletsScreen(
     // Wallet Transactions Inspector Sheet
     inspectWallet?.let { w ->
         val walletTxs by repo.observeTransactionsByWallet(w.id).collectAsStateWithLifecycle(initialValue = emptyList())
+        val sheetSnackbarHostState = remember { SnackbarHostState() }
         ModalBottomSheet(
             onDismissRequest = { inspectWallet = null },
             containerColor = MaterialTheme.colorScheme.surface
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(480.dp)
-                    .padding(horizontal = 16.dp)
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text(w.label, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(w.address, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(w.label, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(w.address, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        ChainPill(w.blockchain)
                     }
-                    ChainPill(w.blockchain)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Detected Transactions (${walletTxs.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ext.textMuted
-                )
-                Spacer(Modifier.height(8.dp))
-                if (walletTxs.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No transactions recorded for this wallet yet.", color = ext.textMuted)
-                    }
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(walletTxs, key = { it.id }) { tx ->
-                            val sym = assetsById[tx.assetId]?.symbol ?: tx.assetId.uppercase()
-                            TransactionRowItem(
-                                tx = tx,
-                                symbol = sym,
-                                discreet = discreet,
-                                onClick = {
-                                    inspectWallet = null
-                                    onEditTransaction(tx.id)
-                                },
-                                onDelete = { scope.launch { repo.deleteTransaction(tx.id) } }
-                            )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Detected Transactions (${walletTxs.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ext.textMuted
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (walletTxs.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("No transactions recorded for this wallet yet.", color = ext.textMuted)
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(walletTxs, key = { it.id }) { tx ->
+                                val sym = assetsById[tx.assetId]?.symbol ?: tx.assetId.uppercase()
+                                TransactionRowItem(
+                                    tx = tx,
+                                    symbol = sym,
+                                    discreet = discreet,
+                                    onClick = {
+                                        inspectWallet = null
+                                        onEditTransaction(tx.id)
+                                    },
+                                    onDelete = {
+                                        scope.launch {
+                                            repo.deleteTransaction(tx.id)
+                                            sheetSnackbarHostState.currentSnackbarData?.dismiss()
+                                            val result = sheetSnackbarHostState.showSnackbar(
+                                                message = "Transaction deleted",
+                                                actionLabel = "Undo",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                repo.saveTransaction(tx.copy(id = 0L), isEdit = false)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
+                SnackbarHost(
+                    hostState = sheetSnackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
         }
     }

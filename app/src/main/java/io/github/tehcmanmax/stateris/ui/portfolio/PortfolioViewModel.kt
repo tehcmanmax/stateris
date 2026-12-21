@@ -15,12 +15,15 @@ import io.github.tehcmanmax.stateris.domain.model.HoldingSummary
 import io.github.tehcmanmax.stateris.domain.model.MarketDataHealth
 import io.github.tehcmanmax.stateris.domain.model.PortfolioSummary
 import io.github.tehcmanmax.stateris.domain.model.TimeRange
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -40,7 +43,8 @@ data class PortfolioUiState(
     val health: MarketDataHealth = MarketDataHealth(),
     val isRefreshing: Boolean = false,
     val walletCount: Int = 0,
-    val isLoaded: Boolean = false
+    val isLoaded: Boolean = false,
+    val refreshError: String? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,6 +55,7 @@ class PortfolioViewModel(private val repo: StaterisRepository) : ViewModel() {
     private val selectedSort = MutableStateFlow(HoldingSort.VALUE_DESC)
     private val searchQuery = MutableStateFlow("")
     private val assetSeries = MutableStateFlow<Map<String, List<ChartPoint>>>(emptyMap())
+    private val refreshError = MutableStateFlow<String?>(null)
 
     private val filterFlow = combine(selectedRange, selectedType, selectedSort, searchQuery) { r, t, s, q ->
         FilterParams(r, t, s, q)
@@ -76,9 +81,9 @@ class PortfolioViewModel(private val repo: StaterisRepository) : ViewModel() {
         baseDataFlow,
         filterFlow,
         repo.marketHealth,
-        repo.isRefreshingPrices,
+        combine(repo.isRefreshingPrices, refreshError) { r, err -> r to err },
         combine(snapshotsFlow, assetSeries) { sn, ser -> sn to ser }
-    ) { base, filter, health, refreshing, (snaps, series) ->
+    ) { base, filter, health, (refreshing, err), (snaps, series) ->
         val pid = base.prefs.selectedPortfolioId
         val selectedPortfolio = base.portfolios.firstOrNull { it.id == pid }
         val activePid = selectedPortfolio?.id ?: 0L
@@ -139,9 +144,11 @@ class PortfolioViewModel(private val repo: StaterisRepository) : ViewModel() {
             health = health,
             isRefreshing = refreshing,
             walletCount = base.walletCount,
-            isLoaded = true
+            isLoaded = true,
+            refreshError = err
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PortfolioUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PortfolioUiState())
 
     fun selectRange(range: TimeRange) {
         selectedRange.value = range
@@ -178,9 +185,21 @@ class PortfolioViewModel(private val repo: StaterisRepository) : ViewModel() {
 
     fun refresh() {
         viewModelScope.launch {
-            repo.refreshMarketCatalog(force = true)
-            preloadTopHoldingHistory(selectedRange.value)
+            refreshError.value = null
+            try {
+                repo.refreshMarketCatalog(force = true)
+                preloadTopHoldingHistory(selectedRange.value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                refreshError.value = e.message?.take(140)?.takeIf { it.isNotBlank() }
+                    ?: "Couldn't refresh market prices"
+            }
         }
+    }
+
+    fun dismissRefreshError() {
+        refreshError.value = null
     }
 
     fun loadDemoPortfolio() {

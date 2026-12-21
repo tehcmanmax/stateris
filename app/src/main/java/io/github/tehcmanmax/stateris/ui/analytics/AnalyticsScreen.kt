@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import io.github.tehcmanmax.stateris.domain.engine.NumberFormatter
 import io.github.tehcmanmax.stateris.domain.engine.PortfolioCalculator
 import io.github.tehcmanmax.stateris.domain.model.AlertCondition
 import io.github.tehcmanmax.stateris.domain.model.AllocationSlice
+import io.github.tehcmanmax.stateris.domain.model.AnalyticsSnapshot
 import io.github.tehcmanmax.stateris.ui.components.AssetBadge
 import io.github.tehcmanmax.stateris.ui.components.ChangePill
 import io.github.tehcmanmax.stateris.ui.components.DonutAllocationChart
@@ -59,7 +61,9 @@ import io.github.tehcmanmax.stateris.ui.components.StaterisCard
 import io.github.tehcmanmax.stateris.ui.components.TagPill
 import io.github.tehcmanmax.stateris.ui.theme.StaterisThemeTokens
 import io.github.tehcmanmax.stateris.ui.theme.tnum
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import io.github.tehcmanmax.stateris.ui.components.StaterisSwitch
 import io.github.tehcmanmax.stateris.ui.components.staterisChipBorder
 import io.github.tehcmanmax.stateris.ui.components.staterisChipColors
@@ -95,9 +99,22 @@ fun AnalyticsScreen(
     val filteredTxs = remember(txs, prefs.selectedPortfolioId) {
         if (prefs.selectedPortfolioId == 0L) txs else txs.filter { it.portfolioId == prefs.selectedPortfolioId }
     }
-    val analytics = remember(filteredTxs, assetsById, prefs.costBasisMethod, health.fxRatesFromUsd) {
-        val summary = PortfolioCalculator.computeSummary(filteredTxs, assetsById, prefs.costBasisMethod, health.fxRatesFromUsd)
-        PortfolioCalculator.computeAnalytics(summary, filteredTxs, assetsById, health.fxRatesFromUsd)
+    val analytics by produceState(
+        initialValue = AnalyticsSnapshot(),
+        filteredTxs,
+        assetsById,
+        prefs.costBasisMethod,
+        health.fxRatesFromUsd
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val summary = PortfolioCalculator.computeSummary(
+                filteredTxs,
+                assetsById,
+                prefs.costBasisMethod,
+                health.fxRatesFromUsd
+            )
+            PortfolioCalculator.computeAnalytics(summary, filteredTxs, assetsById, health.fxRatesFromUsd)
+        }
     }
 
     val slices = when (mode) {

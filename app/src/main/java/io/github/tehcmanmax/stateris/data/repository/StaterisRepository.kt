@@ -25,6 +25,7 @@ import io.github.tehcmanmax.stateris.domain.model.AlertCondition
 import io.github.tehcmanmax.stateris.domain.model.AssetType
 import io.github.tehcmanmax.stateris.domain.model.BackupAlert
 import io.github.tehcmanmax.stateris.domain.model.BackupAsset
+import io.github.tehcmanmax.stateris.domain.model.BackupIntegrity
 import io.github.tehcmanmax.stateris.domain.model.BackupPayload
 import io.github.tehcmanmax.stateris.domain.model.BackupPortfolio
 import io.github.tehcmanmax.stateris.domain.model.BackupTransaction
@@ -86,6 +87,7 @@ class StaterisRepository(
     }
 
     private val refreshMutex = Mutex()
+    private val seedMutex = Mutex()
 
     /** Crypto assets already looked up on CoinGecko this session, so a miss is not retried every refresh. */
     private val geckoLookupAttempted = mutableSetOf<String>()
@@ -117,21 +119,25 @@ class StaterisRepository(
         db.portfolioSnapshotDao().observeSince(portfolioId, sinceMillis)
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-        if (db.portfolioDao().count() == 0) {
-            db.portfolioDao().insert(
-                PortfolioEntity(
-                    name = "Main Portfolio",
-                    colorHex = 0xFF3B82F6L,
-                    iconName = "vault",
-                    isDefault = true
-                )
-            )
+        seedMutex.withLock {
+            db.withTransaction {
+                if (db.portfolioDao().count() == 0) {
+                    db.portfolioDao().insert(
+                        PortfolioEntity(
+                            name = "Main Portfolio",
+                            colorHex = 0xFF3B82F6L,
+                            iconName = "vault",
+                            isDefault = true
+                        )
+                    )
+                }
+                if (db.assetDao().count() < SeedAssets.initialCatalog.size) {
+                    db.assetDao().insertIgnore(SeedAssets.initialCatalog)
+                }
+            }
+            repairDuplicateSyncedHoldings()
+            updateBtcEthHealthFromDb()
         }
-        if (db.assetDao().count() < SeedAssets.initialCatalog.size) {
-            db.assetDao().insertIgnore(SeedAssets.initialCatalog)
-        }
-        repairDuplicateSyncedHoldings()
-        updateBtcEthHealthFromDb()
     }
 
     suspend fun createPortfolio(name: String, colorHex: Long = 0xFF3B82F6L): Long =
@@ -177,8 +183,14 @@ class StaterisRepository(
         blockchain: Blockchain? = null
     ): AssetEntity = withContext(Dispatchers.IO) {
         val cleanSym = symbol.trim().uppercase()
-        val id = if (!contractAddress.isNullOrBlank() && blockchain != null) {
-            "token:${blockchain.llamaSlug}:${contractAddress.trim().lowercase()}"
+        val trimmedContract = contractAddress?.trim()?.takeIf { it.isNotEmpty() }
+        val storedContract = if (trimmedContract != null && blockchain?.isEvm == true) {
+            trimmedContract.lowercase()
+        } else {
+            trimmedContract
+        }
+        val id = if (trimmedContract != null && blockchain != null) {
+            "token:${blockchain.llamaSlug}:${trimmedContract.lowercase()}"
         } else {
             "custom:${cleanSym.lowercase()}:${System.currentTimeMillis()}"
         }
@@ -187,10 +199,10 @@ class StaterisRepository(
             symbol = cleanSym,
             name = name.trim().ifEmpty { cleanSym },
             type = type,
-            contractAddress = contractAddress?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+            contractAddress = storedContract,
             blockchain = blockchain,
             currentPriceUsd = priceUsd.coerceAtLeast(0.0),
-            isCustom = contractAddress.isNullOrBlank(),
+            isCustom = trimmedContract == null,
             accentColor = blockchain?.accentHex ?: SeedAssets.deterministicColor(cleanSym),
             lastUpdatedMillis = System.currentTimeMillis()
         )
@@ -204,15 +216,24 @@ class StaterisRepository(
 
     suspend fun saveTransaction(tx: TransactionEntity, isEdit: Boolean = false): Long =
         withContext(Dispatchers.IO) {
-            val id = if (isEdit && tx.id > 0L) {
-                db.transactionDao().update(tx)
-                tx.id
-            } else {
-                val inserted = db.transactionDao().insertIgnore(tx)
-                if (inserted > 0L && tx.syncHolding && !tx.quoteAmount.isNullOrBlank() && !tx.quoteCurrency.isNullOrBlank()) {
-                    applyQuoteHoldingSync(tx)
+            val id = db.withTransaction {
+                if (isEdit && tx.id > 0L) {
+                    val existing = db.transactionDao().getById(tx.id)
+                    if (existing != null) {
+                        deleteCompanionQuoteSyncLeg(existing)
+                    }
+                    db.transactionDao().update(tx)
+                    if (tx.syncHolding && !tx.quoteAmount.isNullOrBlank() && !tx.quoteCurrency.isNullOrBlank()) {
+                        applyQuoteHoldingSync(tx)
+                    }
+                    tx.id
+                } else {
+                    val inserted = db.transactionDao().insertIgnore(tx)
+                    if (inserted > 0L && tx.syncHolding && !tx.quoteAmount.isNullOrBlank() && !tx.quoteCurrency.isNullOrBlank()) {
+                        applyQuoteHoldingSync(tx)
+                    }
+                    inserted
                 }
-                inserted
             }
             recordCurrentPortfolioSnapshots()
             id
@@ -223,8 +244,33 @@ class StaterisRepository(
     }
 
     suspend fun deleteTransaction(id: Long) = withContext(Dispatchers.IO) {
-        db.transactionDao().deleteById(id)
+        db.withTransaction {
+            val existing = db.transactionDao().getById(id)
+            db.transactionDao().deleteById(id)
+            if (existing != null) {
+                deleteCompanionQuoteSyncLeg(existing)
+            }
+        }
         recordCurrentPortfolioSnapshots()
+    }
+
+    private suspend fun deleteCompanionQuoteSyncLeg(existing: TransactionEntity) {
+        if (!existing.syncHolding || existing.quoteCurrency.isNullOrBlank()) return
+        val expectedWay = QuoteHoldingSyncMatcher.counterWayFor(existing.way) ?: return
+        val expectedNote = QuoteHoldingSyncMatcher.staterisSyncNote(existing.way, existing.assetId)
+        val expectedAmt = NumberFormatter.safeBigDecimal(existing.quoteAmount).abs()
+        val companion = db.transactionDao().getByPortfolioAscending(existing.portfolioId).firstOrNull { candidate ->
+            candidate.id != existing.id &&
+                candidate.externalTxId == null &&
+                candidate.timestampMillis == existing.timestampMillis &&
+                candidate.way == expectedWay &&
+                candidate.notes == expectedNote &&
+                candidate.quoteCurrency.equals(existing.quoteCurrency, ignoreCase = true) &&
+                (expectedAmt <= BigDecimal.ZERO || NumberFormatter.safeBigDecimal(candidate.baseAmount).abs().compareTo(expectedAmt) == 0)
+        }
+        if (companion != null) {
+            db.transactionDao().deleteById(companion.id)
+        }
     }
 
     private suspend fun applyQuoteHoldingSync(tx: TransactionEntity) {
@@ -334,7 +380,12 @@ class StaterisRepository(
                 val parsed = decodeChartPoints(cached.pointsJson)
                 if (parsed.size >= 2) return@withContext parsed
             }
-            val live = marketService.fetchPriceHistory(asset, range, prefs.current())
+            val live = marketService.fetchPriceHistory(
+                asset = asset,
+                range = range,
+                prefs = prefs.current(),
+                fxRatesFromUsd = _marketHealth.value.fxRatesFromUsd
+            )
             if (live.size >= 2) {
                 db.priceHistoryCacheDao().upsert(
                     PriceHistoryCacheEntity(asset.id, range.name, encodeChartPoints(live), now)
@@ -386,10 +437,12 @@ class StaterisRepository(
     }
 
     suspend fun deleteWallet(walletId: Long, removeAutoTransactions: Boolean) = withContext(Dispatchers.IO) {
-        if (removeAutoTransactions) {
-            db.transactionDao().deleteAutoDetectedByWallet(walletId)
+        db.withTransaction {
+            if (removeAutoTransactions) {
+                db.transactionDao().deleteAutoDetectedByWallet(walletId)
+            }
+            db.trackedWalletDao().deleteById(walletId)
         }
-        db.trackedWalletDao().deleteById(walletId)
         recordCurrentPortfolioSnapshots()
     }
 
@@ -402,7 +455,6 @@ class StaterisRepository(
             ) to emptyList()
 
         _syncingWalletIds.update { it + walletId }
-        val inflowAlerts = mutableListOf<InflowNotificationEvent>()
         try {
             val currentPrefs = prefs.current()
             val prevStates = db.walletTokenStateDao().getByWallet(walletId).associateBy { it.tokenKey }
@@ -415,145 +467,157 @@ class StaterisRepository(
                 output.tokenBalances.mapNotNull { it.contractAddress }).distinct()
             val contractPrices = marketService.fetchContractPricesUsd(wallet.blockchain, contracts)
 
-            val nativeAsset = db.assetDao().getById(wallet.blockchain.nativeAssetId)
-                ?: resolveOrCreateAsset(wallet.blockchain.nativeSymbol, wallet.blockchain.displayName, AssetType.CRYPTO)
+            val (syncResult, inflowAlerts) = db.withTransaction {
+                val nativeAsset = db.assetDao().getById(wallet.blockchain.nativeAssetId)
+                    ?: resolveOrCreateAsset(wallet.blockchain.nativeSymbol, wallet.blockchain.displayName, AssetType.CRYPTO)
 
-            var newInflows = 0
-            var newOutflows = 0
+                var newInflows = 0
+                var newOutflows = 0
+                val detectedAlerts = mutableListOf<InflowNotificationEvent>()
 
-            for (dtx in output.transactions) {
-                val asset = if (dtx.contractAddress == null) {
-                    nativeAsset
-                } else {
-                    resolveOrCreateTokenAsset(
-                        chain = wallet.blockchain,
-                        contract = dtx.contractAddress,
-                        symbol = dtx.symbol,
-                        name = dtx.tokenName,
-                        decimals = dtx.decimals,
-                        imageUrl = dtx.imageUrl,
-                        priceUsdHint = contractPrices[dtx.contractAddress.lowercase()]?.first ?: dtx.unitPriceUsdHint
+                for (dtx in output.transactions) {
+                    val asset = if (dtx.contractAddress == null) {
+                        nativeAsset
+                    } else {
+                        resolveOrCreateTokenAsset(
+                            chain = wallet.blockchain,
+                            contract = dtx.contractAddress,
+                            symbol = dtx.symbol,
+                            name = dtx.tokenName,
+                            decimals = dtx.decimals,
+                            imageUrl = dtx.imageUrl,
+                            priceUsdHint = contractPrices[dtx.contractAddress.lowercase()]?.first ?: dtx.unitPriceUsdHint
+                        )
+                    }
+
+                    val effectivePriceUsd = when {
+                        dtx.unitPriceUsdHint != null && dtx.unitPriceUsdHint > 0.0 -> dtx.unitPriceUsdHint
+                        asset.currentPriceUsd > 0.0 -> asset.currentPriceUsd
+                        else -> 0.0
+                    }
+                    val estimatedUsd = dtx.amount.toDouble() * effectivePriceUsd
+
+                    // Dust filter for tiny spam token inflows when price is known (always allow native coin)
+                    if (dtx.contractAddress != null &&
+                        currentPrefs.dustFilterUsd > 0.0 &&
+                        effectivePriceUsd > 0.0 &&
+                        estimatedUsd < currentPrefs.dustFilterUsd
+                    ) {
+                        continue
+                    }
+
+                    val entity = TransactionEntity(
+                        portfolioId = wallet.portfolioId,
+                        assetId = asset.id,
+                        way = dtx.way,
+                        baseAmount = dtx.amount.stripTrailingZeros().toPlainString(),
+                        quoteAmount = if (estimatedUsd > 0.0) "%.2f".format(java.util.Locale.US, estimatedUsd) else null,
+                        quoteCurrency = if (estimatedUsd > 0.0) "USD" else null,
+                        unitPriceUsd = if (effectivePriceUsd > 0.0) BigDecimal.valueOf(effectivePriceUsd).stripTrailingZeros().toPlainString() else null,
+                        feeAmount = dtx.feeAmount?.stripTrailingZeros()?.toPlainString(),
+                        feeCurrency = dtx.feeSymbol,
+                        exchange = wallet.label,
+                        sentFrom = if (dtx.way == TransactionWay.DEPOSIT) dtx.counterparty ?: "ON_CHAIN" else wallet.label,
+                        sentTo = if (dtx.way == TransactionWay.DEPOSIT) wallet.label else dtx.counterparty ?: "OTHER_WALLET",
+                        notes = dtx.notes,
+                        timestampMillis = dtx.timestampMillis,
+                        walletId = wallet.id,
+                        externalTxId = dtx.externalTxId,
+                        txHash = dtx.txHash,
+                        isAutoDetected = true,
+                        isPending = dtx.isPending
                     )
-                }
 
-                val effectivePriceUsd = when {
-                    dtx.unitPriceUsdHint != null && dtx.unitPriceUsdHint > 0.0 -> dtx.unitPriceUsdHint
-                    asset.currentPriceUsd > 0.0 -> asset.currentPriceUsd
-                    else -> 0.0
-                }
-                val estimatedUsd = dtx.amount.toDouble() * effectivePriceUsd
-
-                // Dust filter for tiny spam token inflows when price is known (always allow native coin)
-                if (dtx.contractAddress != null &&
-                    currentPrefs.dustFilterUsd > 0.0 &&
-                    effectivePriceUsd > 0.0 &&
-                    estimatedUsd < currentPrefs.dustFilterUsd
-                ) {
-                    continue
-                }
-
-                val entity = TransactionEntity(
-                    portfolioId = wallet.portfolioId,
-                    assetId = asset.id,
-                    way = dtx.way,
-                    baseAmount = dtx.amount.stripTrailingZeros().toPlainString(),
-                    quoteAmount = if (estimatedUsd > 0.0) "%.2f".format(java.util.Locale.US, estimatedUsd) else null,
-                    quoteCurrency = if (estimatedUsd > 0.0) "USD" else null,
-                    unitPriceUsd = if (effectivePriceUsd > 0.0) BigDecimal.valueOf(effectivePriceUsd).stripTrailingZeros().toPlainString() else null,
-                    feeAmount = dtx.feeAmount?.stripTrailingZeros()?.toPlainString(),
-                    feeCurrency = dtx.feeSymbol,
-                    exchange = wallet.label,
-                    sentFrom = if (dtx.way == TransactionWay.DEPOSIT) dtx.counterparty ?: "ON_CHAIN" else wallet.label,
-                    sentTo = if (dtx.way == TransactionWay.DEPOSIT) wallet.label else dtx.counterparty ?: "OTHER_WALLET",
-                    notes = dtx.notes,
-                    timestampMillis = dtx.timestampMillis,
-                    walletId = wallet.id,
-                    externalTxId = dtx.externalTxId,
-                    txHash = dtx.txHash,
-                    isAutoDetected = true,
-                    isPending = dtx.isPending
-                )
-
-                val insertedId = db.transactionDao().insertIgnore(entity)
-                if (insertedId > 0L) {
-                    if (dtx.way == TransactionWay.DEPOSIT) {
-                        newInflows++
-                        if (!isFirstSync && wallet.notifyOnInflow) {
-                            inflowAlerts.add(
-                                InflowNotificationEvent(
-                                    walletLabel = wallet.label,
-                                    chain = wallet.blockchain,
-                                    symbol = asset.symbol,
-                                    amount = dtx.amount,
-                                    valueUsd = estimatedUsd
+                    val insertedId = db.transactionDao().insertIgnore(entity)
+                    if (insertedId == -1L && !dtx.isPending) {
+                        db.transactionDao().confirmPendingByExternalId(
+                            extId = dtx.externalTxId,
+                            ts = dtx.timestampMillis,
+                            notes = dtx.notes
+                        )
+                    }
+                    if (insertedId > 0L) {
+                        if (dtx.way == TransactionWay.DEPOSIT) {
+                            newInflows++
+                            if (!isFirstSync && wallet.notifyOnInflow) {
+                                detectedAlerts.add(
+                                    InflowNotificationEvent(
+                                        walletLabel = wallet.label,
+                                        chain = wallet.blockchain,
+                                        symbol = asset.symbol,
+                                        amount = dtx.amount,
+                                        valueUsd = estimatedUsd
+                                    )
                                 )
-                            )
+                            }
+                        } else if (dtx.way == TransactionWay.WITHDRAW) {
+                            newOutflows++
                         }
-                    } else if (dtx.way == TransactionWay.WITHDRAW) {
-                        newOutflows++
                     }
                 }
-            }
 
-            // Persist latest token states for RPC delta tracking & wallet value display
-            var estWalletValueUsd = 0.0
-            val newStates = output.tokenBalances.map { tb ->
-                val a = if (tb.contractAddress == null) nativeAsset
-                else resolveOrCreateTokenAsset(
-                    chain = wallet.blockchain,
-                    contract = tb.contractAddress,
-                    symbol = tb.symbol,
-                    name = tb.name,
-                    decimals = tb.decimals,
-                    imageUrl = tb.imageUrl,
-                    priceUsdHint = contractPrices[tb.contractAddress.lowercase()]?.first
+                // Persist latest token states for RPC delta tracking & wallet value display
+                var estWalletValueUsd = 0.0
+                val newStates = output.tokenBalances.map { tb ->
+                    val a = if (tb.contractAddress == null) nativeAsset
+                    else resolveOrCreateTokenAsset(
+                        chain = wallet.blockchain,
+                        contract = tb.contractAddress,
+                        symbol = tb.symbol,
+                        name = tb.name,
+                        decimals = tb.decimals,
+                        imageUrl = tb.imageUrl,
+                        priceUsdHint = contractPrices[tb.contractAddress.lowercase()]?.first
+                    )
+                    estWalletValueUsd += tb.balance.toDouble() * a.currentPriceUsd
+                    WalletTokenStateEntity(
+                        walletId = wallet.id,
+                        tokenKey = tb.tokenKey,
+                        assetId = a.id,
+                        symbol = a.symbol,
+                        balance = tb.balance.stripTrailingZeros().toPlainString(),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+                if (newStates.isNotEmpty()) {
+                    db.walletTokenStateDao().upsertAll(newStates)
+                }
+
+                val totalTxCount = db.transactionDao().countByWallet(wallet.id)
+                val statusText = when {
+                    newInflows > 0 && newOutflows > 0 -> "+$newInflows in, $newOutflows out synced"
+                    newInflows > 0 -> "+$newInflows new inflow${if (newInflows == 1) "" else "s"} added"
+                    newOutflows > 0 -> "$newOutflows outflow${if (newOutflows == 1) "" else "s"} synced"
+                    else -> "Up to date"
+                }
+
+                db.trackedWalletDao().update(
+                    wallet.copy(
+                        lastSyncedMillis = System.currentTimeMillis(),
+                        lastSyncedBlock = maxOf(wallet.lastSyncedBlock, output.latestBlock),
+                        lastNativeBalance = output.nativeBalance.stripTrailingZeros().toPlainString(),
+                        lastEstimatedValueUsd = estWalletValueUsd,
+                        detectedTxCount = totalTxCount,
+                        lastProvider = output.providerUsed,
+                        lastSyncStatus = statusText,
+                        lastError = null
+                    )
                 )
-                estWalletValueUsd += tb.balance.toDouble() * a.currentPriceUsd
-                WalletTokenStateEntity(
+
+                WalletSyncResult(
                     walletId = wallet.id,
-                    tokenKey = tb.tokenKey,
-                    assetId = a.id,
-                    symbol = a.symbol,
-                    balance = tb.balance.stripTrailingZeros().toPlainString(),
-                    updatedAt = System.currentTimeMillis()
-                )
+                    walletLabel = wallet.label,
+                    blockchain = wallet.blockchain,
+                    newInflows = newInflows,
+                    newOutflows = newOutflows,
+                    totalSyncedTokens = newStates.size,
+                    nativeBalance = output.nativeBalance,
+                    providerUsed = output.providerUsed
+                ) to detectedAlerts
             }
-            if (newStates.isNotEmpty()) {
-                db.walletTokenStateDao().upsertAll(newStates)
-            }
-
-            val totalTxCount = db.transactionDao().countByWallet(wallet.id)
-            val statusText = when {
-                newInflows > 0 && newOutflows > 0 -> "+$newInflows in, $newOutflows out synced"
-                newInflows > 0 -> "+$newInflows new inflow${if (newInflows == 1) "" else "s"} added"
-                newOutflows > 0 -> "$newOutflows outflow${if (newOutflows == 1) "" else "s"} synced"
-                else -> "Up to date"
-            }
-
-            db.trackedWalletDao().update(
-                wallet.copy(
-                    lastSyncedMillis = System.currentTimeMillis(),
-                    lastSyncedBlock = maxOf(wallet.lastSyncedBlock, output.latestBlock),
-                    lastNativeBalance = output.nativeBalance.stripTrailingZeros().toPlainString(),
-                    lastEstimatedValueUsd = estWalletValueUsd,
-                    detectedTxCount = totalTxCount,
-                    lastProvider = output.providerUsed,
-                    lastSyncStatus = statusText,
-                    lastError = null
-                )
-            )
             recordCurrentPortfolioSnapshots()
 
-            WalletSyncResult(
-                walletId = wallet.id,
-                walletLabel = wallet.label,
-                blockchain = wallet.blockchain,
-                newInflows = newInflows,
-                newOutflows = newOutflows,
-                totalSyncedTokens = newStates.size,
-                nativeBalance = output.nativeBalance,
-                providerUsed = output.providerUsed
-            ) to inflowAlerts
+            syncResult to inflowAlerts
         } catch (e: Throwable) {
             val msg = e.message?.take(140) ?: "Sync failed"
             db.trackedWalletDao().update(
@@ -729,7 +793,9 @@ class StaterisRepository(
     }
 
     suspend fun exportFullJsonBackup(): String = withContext(Dispatchers.IO) {
-        val payload = BackupPayload(
+        val trackedWallets = db.trackedWalletDao().getAll()
+        val walletById = trackedWallets.associateBy { it.id }
+        val unsignedPayload = BackupPayload(
             exportedAtIso = Instant.now().toString(),
             appVersion = BuildConfig.VERSION_NAME,
             portfolios = db.portfolioDao().getAll().map {
@@ -745,6 +811,7 @@ class StaterisRepository(
                 )
             },
             transactions = db.transactionDao().getAllAscending().map {
+                val wallet = it.walletId?.let { wid -> walletById[wid] }
                 BackupTransaction(
                     portfolioId = it.portfolioId, assetId = it.assetId, way = it.way.name,
                     baseAmount = it.baseAmount, quoteAmount = it.quoteAmount, quoteCurrency = it.quoteCurrency,
@@ -752,81 +819,143 @@ class StaterisRepository(
                     feeUsd = it.feeUsd, exchange = it.exchange, sentFrom = it.sentFrom, sentTo = it.sentTo,
                     broker = it.broker, notes = it.notes, syncHolding = it.syncHolding,
                     timestampMillis = it.timestampMillis, walletId = it.walletId,
-                    externalTxId = it.externalTxId, isAutoDetected = it.isAutoDetected
+                    externalTxId = it.externalTxId, isAutoDetected = it.isAutoDetected,
+                    txHash = it.txHash,
+                    walletAddress = wallet?.address,
+                    walletBlockchain = wallet?.blockchain?.name
                 )
             },
-            wallets = db.trackedWalletDao().getAll().map {
+            wallets = trackedWallets.map {
                 BackupWallet(it.portfolioId, it.label, it.blockchain.name, it.address, it.autoSyncEnabled, it.notifyOnInflow)
             },
             alerts = db.priceAlertDao().getAll().map {
                 BackupAlert(it.assetId, it.condition.name, it.targetValue, it.enabled, it.repeating)
             }
         )
+        val payload = unsignedPayload.copy(
+            integritySha256 = BackupIntegrity.computeChecksum(unsignedPayload)
+        )
         json.encodeToString(BackupPayload.serializer(), payload)
     }
 
     suspend fun importFullJsonBackup(rawJson: String): Int = withContext(Dispatchers.IO) {
         val payload = json.decodeFromString(BackupPayload.serializer(), rawJson)
-        val portfolioIdMap = mutableMapOf<Long, Long>()
-        val existingPortfolios = db.portfolioDao().getAll()
+        BackupIntegrity.verify(payload)
 
-        for (bp in payload.portfolios) {
-            val match = existingPortfolios.firstOrNull { it.name.equals(bp.name, ignoreCase = true) }
-            val mappedId = match?.id ?: db.portfolioDao().insert(
-                PortfolioEntity(name = bp.name, colorHex = bp.colorHex, iconName = bp.iconName, isDefault = bp.isDefault)
-            )
-            portfolioIdMap[bp.id] = mappedId
-        }
-        val fallbackPortfolioId = getDefaultPortfolioId()
+        val count = db.withTransaction {
+            val portfolioIdMap = mutableMapOf<Long, Long>()
+            val existingPortfolios = db.portfolioDao().getAll()
 
-        for (ba in payload.assets) {
-            val entity = AssetEntity(
-                id = ba.id, symbol = ba.symbol, name = ba.name, type = AssetType.parse(ba.type),
-                coinGeckoId = ba.coinGeckoId, binanceSymbol = ba.binanceSymbol, yahooSymbol = ba.yahooSymbol,
-                contractAddress = ba.contractAddress,
-                blockchain = ba.blockchain?.let { n -> Blockchain.entries.firstOrNull { it.name == n } },
-                imageUrl = ba.imageUrl, currentPriceUsd = ba.currentPriceUsd,
-                isWatchlisted = ba.isWatchlisted, isCustom = ba.isCustom, accentColor = ba.accentColor
-            )
-            db.assetDao().insertIgnore(entity)
-            if (ba.isWatchlisted) db.assetDao().setWatchlisted(ba.id, true)
-        }
-
-        for (bw in payload.wallets) {
-            val chain = Blockchain.entries.firstOrNull { it.name == bw.blockchain } ?: continue
-            runCatching {
-                db.trackedWalletDao().insert(
-                    TrackedWalletEntity(
-                        portfolioId = portfolioIdMap[bw.portfolioId] ?: fallbackPortfolioId,
-                        label = bw.label, blockchain = chain, address = bw.address,
-                        autoSyncEnabled = bw.autoSyncEnabled, notifyOnInflow = bw.notifyOnInflow
+            for (bp in payload.portfolios) {
+                val match = existingPortfolios.firstOrNull { it.name.equals(bp.name, ignoreCase = true) }
+                val mappedId = match?.id ?: db.portfolioDao().insert(
+                    PortfolioEntity(name = bp.name, colorHex = bp.colorHex, iconName = bp.iconName, isDefault = bp.isDefault)
+                )
+                portfolioIdMap[bp.id] = mappedId
+            }
+            val fallbackPortfolioId = db.portfolioDao().getAll().firstOrNull()?.id
+                ?: db.portfolioDao().insert(
+                    PortfolioEntity(
+                        name = "Main Portfolio",
+                        colorHex = 0xFF3B82F6L,
+                        iconName = "vault",
+                        isDefault = true
                     )
                 )
-            }
-        }
 
-        var count = 0
-        for (bt in payload.transactions) {
-            val id = db.transactionDao().insertIgnore(
-                TransactionEntity(
-                    portfolioId = portfolioIdMap[bt.portfolioId] ?: fallbackPortfolioId,
-                    assetId = bt.assetId, way = TransactionWay.parse(bt.way),
-                    baseAmount = bt.baseAmount, quoteAmount = bt.quoteAmount, quoteCurrency = bt.quoteCurrency,
-                    unitPriceUsd = bt.unitPriceUsd, feeAmount = bt.feeAmount, feeCurrency = bt.feeCurrency,
-                    feeUsd = bt.feeUsd, exchange = bt.exchange, sentFrom = bt.sentFrom, sentTo = bt.sentTo,
-                    broker = bt.broker, notes = bt.notes, syncHolding = bt.syncHolding,
-                    timestampMillis = bt.timestampMillis, externalTxId = bt.externalTxId,
-                    isAutoDetected = bt.isAutoDetected
+            for (ba in payload.assets) {
+                val entity = AssetEntity(
+                    id = ba.id, symbol = ba.symbol, name = ba.name, type = AssetType.parse(ba.type),
+                    coinGeckoId = ba.coinGeckoId, binanceSymbol = ba.binanceSymbol, yahooSymbol = ba.yahooSymbol,
+                    contractAddress = ba.contractAddress,
+                    blockchain = ba.blockchain?.let { n -> Blockchain.entries.firstOrNull { it.name == n } },
+                    imageUrl = ba.imageUrl, currentPriceUsd = ba.currentPriceUsd,
+                    isWatchlisted = ba.isWatchlisted, isCustom = ba.isCustom, accentColor = ba.accentColor
                 )
-            )
-            if (id > 0L) count++
-        }
+                db.assetDao().insertIgnore(entity)
+                if (ba.isWatchlisted) db.assetDao().setWatchlisted(ba.id, true)
+            }
 
-        for (al in payload.alerts) {
-            val cond = AlertCondition.entries.firstOrNull { it.name == al.condition } ?: AlertCondition.ABOVE
-            db.priceAlertDao().insert(
-                PriceAlertEntity(assetId = al.assetId, condition = cond, targetValue = al.targetValue, enabled = al.enabled, repeating = al.repeating)
-            )
+            val existingWallets = db.trackedWalletDao().getAll()
+            val walletIdByChainAddress = existingWallets.associate {
+                (it.blockchain to it.address.trim().lowercase()) to it.id
+            }.toMutableMap()
+            val walletIdByAddress = existingWallets.associate {
+                it.address.trim().lowercase() to it.id
+            }.toMutableMap()
+
+            for (bw in payload.wallets) {
+                val chain = Blockchain.entries.firstOrNull { it.name == bw.blockchain } ?: continue
+                val normalizedAddress = bw.address.trim().lowercase()
+                val key = chain to normalizedAddress
+                if (!walletIdByChainAddress.containsKey(key)) {
+                    val insertedWalletId = db.trackedWalletDao().insert(
+                        TrackedWalletEntity(
+                            portfolioId = portfolioIdMap[bw.portfolioId] ?: fallbackPortfolioId,
+                            label = bw.label, blockchain = chain, address = bw.address.trim(),
+                            autoSyncEnabled = bw.autoSyncEnabled, notifyOnInflow = bw.notifyOnInflow
+                        )
+                    )
+                    walletIdByChainAddress[key] = insertedWalletId
+                    walletIdByAddress.putIfAbsent(normalizedAddress, insertedWalletId)
+                }
+            }
+
+            var insertedCount = 0
+            for (bt in payload.transactions) {
+                if (db.assetDao().getById(bt.assetId) == null) continue
+                val normalizedAddr = bt.walletAddress?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                val resolvedChain = bt.walletBlockchain?.let { name ->
+                    Blockchain.entries.firstOrNull { it.name == name }
+                }
+                val resolvedWalletId = normalizedAddr?.let { addr ->
+                    if (resolvedChain != null) {
+                        walletIdByChainAddress[resolvedChain to addr]
+                    } else {
+                        walletIdByAddress[addr]
+                    }
+                }
+                val remappedExternalTxId = if (resolvedWalletId != null && bt.externalTxId != null) {
+                    bt.externalTxId.replaceFirst(Regex("^w:\\d+:"), "w:$resolvedWalletId:")
+                } else {
+                    bt.externalTxId
+                }
+                val id = db.transactionDao().insertIgnore(
+                    TransactionEntity(
+                        portfolioId = portfolioIdMap[bt.portfolioId] ?: fallbackPortfolioId,
+                        assetId = bt.assetId, way = TransactionWay.parse(bt.way),
+                        baseAmount = bt.baseAmount, quoteAmount = bt.quoteAmount, quoteCurrency = bt.quoteCurrency,
+                        unitPriceUsd = bt.unitPriceUsd, feeAmount = bt.feeAmount, feeCurrency = bt.feeCurrency,
+                        feeUsd = bt.feeUsd, exchange = bt.exchange, sentFrom = bt.sentFrom, sentTo = bt.sentTo,
+                        broker = bt.broker, notes = bt.notes, syncHolding = bt.syncHolding,
+                        timestampMillis = bt.timestampMillis, walletId = resolvedWalletId,
+                        externalTxId = remappedExternalTxId, txHash = bt.txHash,
+                        isAutoDetected = bt.isAutoDetected
+                    )
+                )
+                if (id > 0L) insertedCount++
+            }
+
+            val existingAlertKeys = db.priceAlertDao().getAll()
+                .map { Triple(it.assetId, it.condition, it.targetValue) }
+                .toMutableSet()
+            for (al in payload.alerts) {
+                if (db.assetDao().getById(al.assetId) == null) continue
+                val cond = AlertCondition.entries.firstOrNull { it.name == al.condition } ?: AlertCondition.ABOVE
+                val alertKey = Triple(al.assetId, cond, al.targetValue)
+                if (existingAlertKeys.add(alertKey)) {
+                    db.priceAlertDao().insert(
+                        PriceAlertEntity(
+                            assetId = al.assetId,
+                            condition = cond,
+                            targetValue = al.targetValue,
+                            enabled = al.enabled,
+                            repeating = al.repeating
+                        )
+                    )
+                }
+            }
+            insertedCount
         }
         repairDuplicateSyncedHoldings()
         recordCurrentPortfolioSnapshots()
@@ -865,11 +994,21 @@ class StaterisRepository(
     }
 
     suspend fun clearAllUserData() = withContext(Dispatchers.IO) {
-        db.priceAlertDao().deleteAll()
-        db.transactionDao().deleteAll()
-        db.trackedWalletDao().deleteAll()
-        db.portfolioSnapshotDao().deleteAll()
-        db.portfolioDao().deleteAll()
+        db.withTransaction {
+            db.priceAlertDao().deleteAll()
+            db.transactionDao().deleteAll()
+            db.trackedWalletDao().deleteAll()
+            db.portfolioSnapshotDao().deleteAll()
+            db.portfolioDao().deleteAll()
+            db.portfolioDao().insert(
+                PortfolioEntity(
+                    name = "Main Portfolio",
+                    colorHex = 0xFF3B82F6L,
+                    iconName = "vault",
+                    isDefault = true
+                )
+            )
+        }
         prefs.setSelectedPortfolio(0L)
         ensureSeeded()
     }
@@ -987,10 +1126,12 @@ class StaterisRepository(
         imageUrl: String?,
         priceUsdHint: Double?
     ): AssetEntity {
-        val lowerContract = contract.lowercase()
+        val trimmedContract = contract.trim()
+        val lowerContract = trimmedContract.lowercase()
+        val storedContract = if (chain.isEvm) lowerContract else trimmedContract
         // Check known canonical asset first (so USDC on Base & USDC on Ethereum aggregate nicely as USDC!)
         val known = SeedAssets.popularEvmTokens[chain]?.firstOrNull { it.contract.equals(lowerContract, true) }
-            ?: SeedAssets.popularSplTokens.entries.firstOrNull { it.key.equals(contract, true) }?.value
+            ?: SeedAssets.popularSplTokens.entries.firstOrNull { it.key.equals(trimmedContract, true) }?.value
         if (known != null) {
             db.assetDao().getById(known.assetId)?.let { return it }
         }
@@ -1009,7 +1150,7 @@ class StaterisRepository(
             symbol = symbol.uppercase(),
             name = name.ifBlank { symbol.uppercase() },
             type = AssetType.CRYPTO,
-            contractAddress = lowerContract,
+            contractAddress = storedContract,
             blockchain = chain,
             decimals = decimals,
             imageUrl = imageUrl,
